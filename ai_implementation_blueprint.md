@@ -1,96 +1,82 @@
-# 🤖 System Prompt for AI: SmartSchedule Project (Production-Ready)
+# AI Implementation Blueprint: Automated Timetable Scheduler (JavaScript Edition)
 
-**Instructions for AI:**
-You are an Expert C/C++ Developer specializing in Data Structures and Algorithms. The user will ask you to build the "SmartSchedule" system, a Hybrid Automated Timetable Generator tailored for university requirements.
-Please read the **System Context**, **Directory Structure**, and **Data Models** carefully. Then, wait for the user to prompt you with a specific **Phase (1-6)**. Do NOT generate all the code at once. Generate ONLY the code for the requested Phase.
+**Tech Stack:** Node.js (ES Modules), JavaScript (Vanilla), Jest (for Unit Testing)
+**Core Concepts:** Linked List, Array, Binary Search Tree (BST), Backtracking Algorithm, Bitmasking (using `BigInt`)
 
-## 🏗️ 1. System Context & Architecture (The 6-Step Flow)
-
-**Goal:** Build a C++ scheduling application that handles manual constraints (teacher unavailabilities, locked compulsory subjects) and backtracking-based auto-assignment with 3-dimensional collision checking.
-
-1. **Import:** Read `subjects.csv` -> Store in **Singly Linked List**. (Must clone nodes if a subject has multiple sections).
-2. **Pre-Assignment (Manual):** Auto-block teacher unavailable times using **Bitmasks**. Allow users to manually lock specific subjects. Update Teacher, Room, and Year bitmasks to `1`.
-3. **Sort & Prepare:** Convert Linked List to **Array (std::vector)** -> Filter out `is_locked` subjects -> Sort the rest by MRV (Minimum Remaining Values).
-4. **Automate:** Use **Backtracking** to find empty slots. Must pass a **3-Way Bitwise Check** (`teacher & slot == 0`, `room & slot == 0`, `year_level & slot == 0`).
-5. **Post-Tuning:** Allow manual drag-and-drop/swapping. Validate moves using the 3-Way Bitwise Check.
-6. **Indexing & Output:** Store the final timetable in a **Binary Search Tree (BST)** keyed by Course ID. Simultaneously, store pointers in a **Secondary Index Array** separated by `year_level` to output schedules per year in O(1).
-
-## 📁 2. Directory Structure Target
-
+## 📂 Project Structure
 ```text
-timetable-scheduler/
-├── data/subjects.csv
-├── include/models.h, linkedlist.h, scheduler.h, bst.h
-├── src/linkedlist.cpp, scheduler.cpp, bst.cpp, main.cpp
-└── Makefile
+timetable-scheduler-js/
+├── package.json              # Node.js config (Type: module, Test: jest)
+├── data/
+│   └── subjects.csv          # Mock Input Database
+├── src/
+│   ├── models/               # Data Structures (Subject, LinkedList, BST)
+│   ├── core/                 # Algorithms (bitmaskHelper, scheduler)
+│   └── index.js              # Entry Point / API
+└── tests/                    # Unit Tests (Jest)
+    ├── models.test.js
+    ├── bitmask.test.js
+    ├── scheduler.test.js
+    └── bst.test.js
 ```
 
-## 🧱 3. Core Data Models (Target `include/models.h`)
+## 🚀 Prompts for AI Development
+*(Copy and paste these phases one by one to the AI to generate the code systematically)*
 
-AI must use this structure as the foundation:
+### 🟦 Phase 1: Data Models, LinkedList, and CSV Parser
+**Prompt to AI:**
+"Please implement Phase 1 for an Automated Timetable Scheduler in Node.js (ES Modules).
 
-```cpp
-#pragma once
-#include <string>
-#include <cstdint>
-#include <unordered_map>
-#include <vector>
+1. Create `src/models/Subject.js`: A class representing a subject with properties: courseId, courseName, teacherId, section, hours, yearLevel, isCompulsory, isLocked, reqDay, reqStartTime, assignedDay, assignedTime.
+2. Create `src/models/LinkedList.js`: A Singly Linked List class to store Subject objects.
+3. Create `src/core/csvParser.js`: A function to read `data/subjects.csv`. Crucial Rule: If a subject has multiple sections (e.g., section = 3), you must clone and create 3 separate Subject nodes and append them individually to the LinkedList.
+4. Create `tests/models.test.js`: Write Jest unit tests to verify the Subject instantiation, LinkedList insertion, and ensure the CSV parser correctly clones sections."
 
-// 1. โครงสร้างรายวิชา (Updated for University Requirements)
-struct Subject {
-    std::string course_id;
-    std::string course_name;
-    std::string teacher_id;
-    std::string req_room;
-    int section;
-    int hours;             // จำนวนคาบเรียนต่อเนื่อง
-    int year_level;        // ชั้นปี (1, 2, 3, 4)
-    bool is_compulsory;    // วิชาบังคับหรือไม่
-    bool is_locked;        // ถูกจัดด้วยมือไปแล้วหรือยัง
-    uint64_t assigned_slots; // Bitmask ของเวลาที่ถูกจัดลงไป (0 = ยังไม่จัด)
-};
+### 🟦 Phase 2: Bitmask Helper (BigInt) & Pre-Assignment
+**Prompt to AI:**
+"Please implement Phase 2: Bitmasking Logic.
 
-// 2. โครงสร้าง Node สำหรับ Singly Linked List
-struct SubjectNode {
-    Subject data;
-    SubjectNode* next;
-};
+1. Create `src/core/bitmaskHelper.js`. We will use JavaScript's BigInt (e.g., 1n) to represent a 64-bit timetable (days and time slots).
+2. Create 3 global/module-level Hash Maps (or plain Objects) to track states: teacherTimetable, roomTimetable, and an array yearTimetable (size 5, for years 1-4).
+3. Write a function `checkCollision(teacherId, roomId, yearLevel, slotMask)`. It must perform a Bitwise AND (&) across all 3 timetables. It returns true if any collision occurs (result !== 0n).
+4. Write a function `assignSlot(...)` to Bitwise OR (|) the slotMask into the 3 timetables.
+5. Create `tests/bitmask.test.js`: Write Jest tests to verify that BigInt bitwise operations correctly detect collisions and assign slots."
 
-// 3. โครงสร้าง Node สำหรับ BST
-struct TreeNode {
-    Subject data;
-    TreeNode* left;
-    TreeNode* right;
-};
+### 🟦 Phase 3: Sort & Prepare (MRV Heuristics)
+**Prompt to AI:**
+"Please implement Phase 3: Sorting and Preparation.
 
-// 4. Global Data Structures สำหรับเช็คตารางชน (3-Way Check)
-// 64-bit int แทนจำนวนคาบใน 1 สัปดาห์ (1 = ไม่ว่าง, 0 = ว่าง)
-extern std::unordered_map<std::string, uint64_t> teacher_mask;
-extern std::unordered_map<std::string, uint64_t> room_mask;
-extern uint64_t year_mask[5]; // year_mask[1] ถึง year_mask[4]
+1. In `src/core/scheduler.js`, write a function `prepareSubjects(linkedList)`.
+2. It should traverse the Linked List and convert it into a standard JavaScript Array.
+3. Filter out any subjects where isLocked === true (these are handled manually).
+4. Sort the remaining subjects using the MRV (Minimum Remaining Values) heuristic or a proxy metric (e.g., subjects with specific constraints or longer hours come first, to prioritize difficult subjects).
+5. Create/Update `tests/scheduler.test.js`: Write a Jest test to ensure the linked list is correctly converted to an array and properly sorted according to the heuristic."
 
-// 5. Secondary Index สำหรับ Print ตารางแยกตามชั้นปี
-extern std::vector<Subject*> schedule_by_year[5];
-```
+### 🟦 Phase 4: Auto-Scheduling (Backtracking)
+**Prompt to AI:**
+"Please implement Phase 4: The Backtracking Algorithm.
 
-## 🎯 4. Implementation Phases (User Prompts)
+1. In `src/core/scheduler.js`, write the main `solveSchedule(subjectsArray)` function using a recursive Backtracking algorithm.
+2. For each subject, iterate through available time slots (convert Day/Time to a BigInt mask).
+3. Use the `checkCollision` function from Phase 2.
+4. If no collision, use `assignSlot`, record the assignedDay and assignedTime in the Subject object, and recursively call `solveSchedule` for the next subject.
+5. If a dead end is reached, backtrack by removing the BigInt mask (using Bitwise XOR ^ or AND NOT & ~) and try the next slot.
+6. Update `tests/scheduler.test.js`: Mock 5 subjects and verify that `solveSchedule` successfully assigns slots without overlapping teachers, rooms, or the same year level."
 
-*(User: Copy and paste these phases one by one to the AI to build the system)*
+### 🟦 Phase 5: Post-Tuning Validation
+**Prompt to AI:**
+"Please implement Phase 5: Post-Tuning (Manual Drag-and-Drop validation).
 
-### 💬 Phase 1: Models & Data Mockup
-**Prompt:** "Start Phase 1. Generate `include/models.h` using the core structures provided in the blueprint (including the extern variables). Then, generate a sample `data/subjects.csv` covering cases like multiple sections, different year levels (1-4), and specific required rooms."
+1. Add a function `validateMove(subject, newDay, newStartTime, newRoom)` in `src/core/scheduler.js`.
+2. This function simulates a UI drag-and-drop action. It must first remove the subject's current slot from the bitmasks, generate the newSlotMask, and run `checkCollision`.
+3. If it collides, revert the bitmasks to the original state and return a detailed error (e.g., 'Teacher Collision' or 'Year Collision'). If valid, apply the new mask and return success.
+4. Add tests for this function in `tests/scheduler.test.js`."
 
-### 💬 Phase 2: Import Data (Linked List & Section Cloning)
-**Prompt:** "Start Phase 2. Generate `include/linkedlist.h` and `src/linkedlist.cpp`. Implement functions to read `subjects.csv` into the Singly Linked List. CRITICAL: If a row has `sections = 3`, you must create 3 separate nodes (Sec 1, 2, 3) in the list."
+### 🟦 Phase 6: Indexing (BST) and Output
+**Prompt to AI:**
+"Please implement Phase 6: Indexing and Output.
 
-### 💬 Phase 3: Hybrid Phase 1 (Manual Lock & Bitmasking)
-**Prompt:** "Start Phase 3. Generate `include/scheduler.h` and the first part of `src/scheduler.cpp`. Initialize the global bitmasks. Implement a function to pre-fill teacher unavailable times into `teacher_mask`. Implement a manual lock function that sets a subject's `is_locked = true` and updates the `teacher_mask`, `room_mask`, and `year_mask` using bitwise OR (`|`)."
-
-### 💬 Phase 4: Sort & Auto-Scheduling (Backtracking)
-**Prompt:** "Start Phase 4. Continue in `src/scheduler.cpp`. Implement a function to convert the Linked List to an `std::vector<Subject>`, filter out locked subjects, and sort the rest by MRV. Then, implement the recursive Backtracking function. It MUST use a 3-way bitwise AND check to ensure the teacher, room, and year_level are all available before placing a subject."
-
-### 💬 Phase 5: Post-Tuning (Swap Validation)
-**Prompt:** "Start Phase 5. Continue in `src/scheduler.cpp`. Implement a function `bool validateMove(Subject* sub, uint64_t new_slot)` that checks if moving a subject to a new slot causes any collisions using the 3-way bitwise check. If it returns true, update the masks."
-
-### 💬 Phase 6: Indexing (BST) & Main Entry
-**Prompt:** "Start Phase 6. Generate `include/bst.h` and `src/bst.cpp`. Implement a function to insert all scheduled subjects into a BST using `course_id` as the key. Concurrently, push the pointer of each subject into `schedule_by_year[year_level]` array. Finally, write `src/main.cpp` with a CLI menu tying all 6 steps together and printing the timetable for a specific year."
+1. Create `src/models/BST.js`: A Binary Search Tree class. The insertion key should be the courseId.
+2. As we insert the fully scheduled Subject into the BST, we must also build a Secondary Index: an array `scheduleByYear[yearLevel]` that stores pointers (references) to the Subject objects, so we can output timetables per year in O(1) time.
+3. Write a function `printTimetableByYear(year)` that fetches data from `scheduleByYear` and prints a formatted schedule to the console.
+4. Create `tests/bst.test.js`: Write Jest tests to verify BST insertion, searching by courseId in O(log n), and that the secondary index correctly groups subjects by year level."
