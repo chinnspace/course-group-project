@@ -1,0 +1,7 @@
+CourseID,CourseName,TeacherID,Hours,Sections,YearLevel,CourseType,LockDay,LockStartTime,ReqRoom
+ENE210,Discrete Mathematics,T_Wichai,3,2,2,Department,-1,-1,N18_Room1
+ENE220,Communication Systems I,T_Sompong,3,1,2,Compulsory,2,0,N18_Room2
+ENE230,Data Structures & Algorithms,T_Sompong,3,2,2,Department,-1,-1,ComputerLab
+GEN101,Physical Education,T_Mana,2,4,1,Compulsory,4,12,Field
+ENE310,Microcontrollers,T_Wichai,3,1,3,Department,-1,-1,MicroLab
+ENE490,Senior Project Seminar,T_Sompong,2,1,4,Compulsory,4,4,N18_Room1

@@ -1,0 +1,5 @@
+TeacherID,TeacherName,UnavailableDay,UnavailableStartTime,UnavailableHours
+T_Wichai,Dr. Wichai,4,0,4
+T_Sompong,Asst. Prof. Sompong,0,12,4
+T_Sompong,Asst. Prof. Sompong,2,8,2
+T_Mana,Ajarn Mana,1,0,8
