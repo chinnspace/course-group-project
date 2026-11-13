@@ -9,7 +9,7 @@ timetable-scheduler-js/
 ├── package.json              # Node.js config (Type: module, Test: jest)
 ├── data/
 │   ├── Sample_Subjects_Input_Database         # Subjects, Student Year, Sections, Compulsory Locks
-│   └── Sample_Teachers_Input_Database.csv          # Teacher Unavailability Constraints
+│   └── Sample_Teachers_Input_Database.csv     # Teacher Unavailability Constraints
 ├── src/
 │   ├── models/               # Data Structures (Subject, LinkedList, BST)
 │   ├── core/                 # Algorithms (bitmaskHelper, scheduler, csvParser)

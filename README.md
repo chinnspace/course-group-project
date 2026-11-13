@@ -52,22 +52,41 @@
 ---
 
 ## 💻 Tech Stack
-- **Language:** C / C++ (แนะนำสำหรับการจัดการ Memory และ Bitmasking)
-- **Core Algorithms:** Backtracking, Quick Sort, Binary Tree Traversal, MRV Heuristics
+- **Language & Runtime:** JavaScript / Node.js (ES Modules)
+- **Data Structures:** Singly Linked List, 64-bit Bitmask (`BigInt`), Dynamic Array, Binary Search Tree (BST), Secondary Index Hash Map
+- **Core Algorithms:** Recursive Backtracking, QuickSort ($O(N \log N)$), Minimum Remaining Values (MRV) Heuristics, In-order Traversal
+- **Testing Framework:** Jest
 
 ---
 
 ## 🚀 Getting Started (การติดตั้งและใช้งาน)
 
-*(รออัปเดตคำสั่งการ Compile และ Run โปรแกรม หลังจากเขียน Source Code เสร็จสิ้น)*
+อ่านคู่มือการใช้งานฉบับสมบูรณ์ได้ที่ **[USAGE_GUIDE.md](file:///d:/University/university-coursework/year-2/term-1/ENE230/group-project/USAGE_GUIDE.md)**
 
+### 1. ติดตั้ง Dependencies
 ```bash
-# Example
-git clone https://github.com/your-username/SmartSchedule.git
-cd SmartSchedule
-make build
-./smart_schedule input_data.csv
+npm install
 ```
+
+### 2. รันระบบจัดตารางสอนทันที (Full Pipeline)
+```bash
+npm start
+```
+หรือรันผ่าน Node.js:
+```bash
+node src/index.js
+```
+
+### 3. รัน Unit Tests (ครอบคลุม 51 การทดสอบ)
+```bash
+npm test
+```
+
+---
+
+## 📖 เอกสารเพิ่มเติม
+- **[USAGE_GUIDE.md](file:///d:/University/university-coursework/year-2/term-1/ENE230/group-project/USAGE_GUIDE.md)**: คู่มือการใช้งานอย่างละเอียด รูปแบบไฟล์ CSV ตัวอย่างการเรียกใช้งาน API และการทำงานของแต่ละโมดูล
+- **[ai_implementation_blueprint_js.md](file:///d:/University/university-coursework/year-2/term-1/ENE230/group-project/ai_implementation_blueprint_js.md)**: แผนการพัฒนาสถาปัตยกรรมทั้ง 6 เฟส
 
 ## 🤝 Contributing
 โปรเจกต์นี้เปิดรับการมีส่วนร่วม หากคุณมีไอเดียในการปรับปรุง Heuristics สำหรับการจัดตาราง หรือเพิ่มประสิทธิภาพ UI สามารถ Pull Request ได้เลย!

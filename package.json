@@ -1,0 +1,25 @@
+{
+  "name": "timetable-scheduler-js",
+  "version": "1.0.0",
+  "description": "SmartSchedule : Automated Timetable Scheduler (JavaScript Edition)",
+  "main": "src/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js"
+  },
+  "keywords": [
+    "timetable",
+    "scheduler",
+    "backtracking",
+    "bitmask",
+    "mrv",
+    "bst",
+    "linked-list"
+  ],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "jest": "^29.7.0"
+  }
+}
