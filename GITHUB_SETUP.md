@@ -2,28 +2,7 @@
 
 คู่มือนี้แนะนำวิธีการอัปโหลดโปรเจกต์ **SmartSchedule** ขึ้นสู่ GitHub Repository ของคุณ
 
----
-
-## ⚡ วิธีที่ 1: ใช้สคริปต์อัตโนมัติ (Automated Script)
-
-เราได้เตรียมสคริปต์ช่วยอัปโหลดโค้ดไว้ให้เรียบร้อยแล้ว:
-
-### สำหรับ Windows (ดับเบิลคลิก หรือรันผ่าน Command Prompt):
-1. ดับเบิลคลิกไฟล์ **`push_to_github.bat`**
-2. ใส่ URL ของ GitHub Repository ของคุณ เช่น:
-   ```text
-   https://github.com/your-username/smart-schedule.git
-   ```
-3. โปรแกรมจะทำการสร้าง Git, แอดไฟล์, คอมมิต และ Push ขึ้น GitHub ให้อัตโนมัติ
-
-### สำหรับ PowerShell:
-```powershell
-.\push_to_github.ps1
-```
-
----
-
-## 🛠️ วิธีที่ 2: รันคำสั่ง Git ด้วยตนเอง (Manual Git Commands)
+## 🛠️ รันคำสั่ง Git ด้วยตนเอง (Manual Git Commands)
 
 หากต้องการรันคำสั่งด้วยตนเองใน Terminal / Command Prompt / PowerShell ให้ทำตามขั้นตอนดังนี้:
 
@@ -55,7 +34,7 @@ git status
 git add .
 
 # บันทึกคอมมิต
-git commit -m "feat: Complete SmartSchedule Automated Timetable Scheduler (Phases 1-6)"
+git commit -m "feat: Complete SmartSchedule Automated Timetable Scheduler (Phases 1-7)"
 ```
 
 ### ขั้นตอนที่ 4: เชื่อมต่อ Remote และ Push ขึ้น GitHub

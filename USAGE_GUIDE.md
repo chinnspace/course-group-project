@@ -1,6 +1,6 @@
 # 📖 คู่มือการใช้งานระบบจัดตารางสอนอัตโนมัติ (SmartSchedule User Guide)
 
-**SmartSchedule** คือระบบจัดตารางสอนและตารางเรียนอัตโนมัติที่พัฒนาด้วย **Node.js (ES Modules)** โดยออกแบบสถาปัตยกรรมโครงสร้างข้อมูล (Data Structures) และอัลกอริทึม (Algorithms) เพื่อประสิทธิภาพสูงสุดในความซับซ้อนเชิงเวลาและพื้นที่ (Time & Space Complexity)
+**SmartSchedule** คือระบบจัดตารางสอนและตารางเรียนอัตโนมัติที่พัฒนาด้วย **Node.js (ES Modules)** โดยออกแบบสถาปัตยกรรมโครงสร้างข้อมูล (Data Structures) และอัลกอริทึม (Algorithms) เพื่อประสิทธิภาพสูงสุดในความซับซ้อนเชิงเวลาและพื้นที่ (Time & Space Complexity) ตามเนื้อหาวิชา **ENE230 Data Structures and Algorithms**
 
 ---
 
@@ -10,28 +10,31 @@
 3. [ความต้องการของระบบและการติดตั้ง (Installation)](#-ความต้องการของระบบและการติดตั้ง)
 4. [คำสั่งเริ่มต้นใช้งานอย่างรวดเร็ว (Quick Start)](#-คำสั่งเริ่มต้นใช้งานอย่างรวดเร็ว)
 5. [รูปแบบไฟล์ข้อมูลนำเข้า (Input CSV Format)](#-รูปแบบไฟล์ข้อมูลนำเข้า-csv)
-6. [ตัวอย่างการเรียกใช้งาน API ในโค้ด (Code Examples)](#-ตัวอย่างการเรียกใช้งาน-api-ในโค้ด)
-7. [การทำงานของแต่ละโมดูล (Module Explanations)](#-การทำงานของแต่ละโมดูล)
-8. [การทดสอบระบบ (Running Unit Tests)](#-การทดสอบระบบ-unit-tests)
+6. [คู่มือการใช้งาน REST API Endpoints (API Reference)](#-คู่มือการใช้งาน-rest-api-endpoints)
+7. [คู่มือการใช้งานหน้าเว็บ Interactive Web UI (Frontend Guide)](#-คู่มือการใช้งานหน้าเว็บ-interactive-web-ui)
+8. [ตัวอย่างการเรียกใช้งาน API ในโค้ด (Code Examples)](#-ตัวอย่างการเรียกใช้งาน-api-ในโค้ด)
+9. [การทำงานของแต่ละโมดูลใน `src/` (Module Explanations)](#-การทำงานของแต่ละโมดูลใน-src)
+10. [การทดสอบระบบ (Running Unit Tests)](#-การทดสอบระบบ-unit-tests)
 
 ---
 
 ## 🏗️ โครงสร้างระบบและสถาปัตยกรรม
 
-ระบบแบ่งกระบวนการทำงานออกเป็น 6 ลำดับขั้นหลักตามหลักสูตรวิชา **Data Structures & Algorithms**:
+ระบบแบ่งกระบวนการทำงานออกเป็น 7 ลำดับขั้นหลักตามหลักสูตรวิชา **Data Structures & Algorithms**:
 
 ```mermaid
 flowchart TD
-    A["1. นำเข้าข้อมูล CSV"] -->|สร้าง Node ต่อท้าย O(1)| B["Singly Linked List"]
+    A["1. นำเข้าข้อมูล CSV (Subjects & Teachers)"] -->|สร้าง Node ต่อท้าย O(1)| B["Singly Linked List"]
     B -->|วิชาบังคับ isLocked = true| C["2. Pre-Assignment & Teacher Blocks"]
-    C -->|เซ็ตบิต BigInt| D["Bitmask Timetables (Teacher/Room/Year)"]
+    C -->|เซ็ตบิต 64-bit BigInt| D["Bitmask Timetables (Teacher/Room/Year)"]
     B -->|วิชาที่เหลือ isLocked = false| E["3. ย้ายลง Array & MRV QuickSort"]
     E -->|เรียงลำดับ Fail-first| F["4. Recursive Backtracking Solver"]
     D <-->|Bitwise AND เช็คการชน O(1)| F
     F -->|ได้ตารางสมบูรณ์| G["5. สร้างดัชนี BST & Secondary Index"]
     G -->|ค้นหารายวิชา O(log N)| H["BST.search(courseId)"]
     G -->|ดึงตารางรายชั้นปี O(1)| I["scheduleByYear[yearLevel]"]
-    G -->|ปรับแก้เวลา| J["6. Post-Tuning (validateMove & swapSubjects)"]
+    G -->|Express REST API| J["6. Web Server (src/server.js)"]
+    J <-->|HTML5 Drag & Drop + Post-Tuning| K["7. Interactive Web UI (public/)"]
 ```
 
 | ขั้นตอน | โครงสร้างข้อมูล / อัลกอริทึม | ความซับซ้อนเชิงเวลา (Time Complexity) | หน้าที่ |
@@ -42,7 +45,7 @@ flowchart TD
 | **Phase 4: Solve** | Recursive Backtracking | $O(S^N)$ (Pruned ด้วย Bitmask) | ลองวางเวลา หากชนหรือตันจะ Backtrack ถอยกลับและล้างบิต |
 | **Phase 5: Tuning** | Drag-and-Drop Validation | $O(1)$ | ตรวจสอบความถูกต้องของการย้าย/สลับคาบเรียน พร้อมรายงานสาเหตุที่ชน |
 | **Phase 6: Index** | Binary Search Tree + Secondary Index | ค้นหาวิชา $O(\log N)$, ดึงรายชั้นปี $O(1)$ | สร้างดัชนีค้นหาและรายงานผลตารางเรียนทางหน้าจอ |
-| **Phase 7: Web UI** | Express.js + HTML5 Drag & Drop UI | Real-time | หน้าเว็บ Interactive แสดงผลตารางเรียนสลับปี 1-4 และลากย้ายวิชาแบบ Real-time |
+| **Phase 7: Web UI** | Express.js + HTML5 Drag & Drop | Real-time Web Interface | ให้บริการ REST API และหน้าเว็บโต้ตอบแบบลากวาง |
 
 ---
 
@@ -50,15 +53,23 @@ flowchart TD
 
 ```text
 timetable-scheduler-js/
-├── package.json                          # กำหนดค่าโปรเจกต์ (Type: module, scripts: start, test)
-├── README.md                             # คำอธิบายโปรเจกต์เบื้องต้น
+├── package.json                          # กำหนดค่าโปรเจกต์ (Type: module, scripts: start, server, test)
+├── README.md                             # ภาพรวมโปรเจกต์เบื้องต้น
 ├── USAGE_GUIDE.md                        # คู่มือการใช้งานฉบับสมบูรณ์นี้
-├── ai_implementation_blueprint_js.md     # บลูพริ้นต์การพัฒนาทั้ง 6 เฟส
+├── GITHUB_SETUP.md                       # คู่มือการอัปโหลดโค้ดขึ้น GitHub
+├── push_to_github.bat                    # สคริปต์อัตโนมัติอัปโหลดขึ้น GitHub (Windows Batch)
+├── push_to_github.ps1                    # สคริปต์อัตโนมัติอัปโหลดขึ้น GitHub (PowerShell)
+├── ai_implementation_blueprint_js.md     # แผนแม่บทการพัฒนา Phase 1-10
 ├── data/
 │   ├── sample_subjects_input_database.csv  # ฐานข้อมูลรายวิชา, ชั้นปี, เซกชัน, และการล็อคเวลา
 │   └── sample_teachers_input_database.csv  # ฐานข้อมูลเงื่อนไขเวลาที่อาจารย์ไม่ว่าง
+├── public/                               # ไฟล์หน้าเว็บ Frontend
+│   ├── index.html                        # โครงสร้างหน้าเว็บ แท็บชั้นปี ช่องค้นหา BST และตาราง
+│   ├── style.css                         # ดีไซน์ตารางเรียน Responsive Grid & Color Tokens
+│   └── app.js                            # ตรรกะ Frontend: HTML5 Drag & Drop, API Fetching
 ├── src/
-│   ├── index.js                          # Entry Point / API รวมและตัวรัน CLI Demo
+│   ├── index.js                          # Core Entry Point / API Export และ CLI Runner
+│   ├── server.js                         # Express.js REST API Web Server
 │   ├── models/
 │   │   ├── Subject.js                    # คลาสโมเดล Subject
 │   │   ├── LinkedList.js                 # โครงสร้าง Singly Linked List และ Node
@@ -67,11 +78,12 @@ timetable-scheduler-js/
 │       ├── bitmaskHelper.js              # ตรรกะบิตมาสก์ BigInt (อาจารย์, ห้อง, ชั้นปี)
 │       ├── scheduler.js                  # MRV Sorting, Backtracking, และ validateMove
 │       └── csvParser.js                  # ตัวอ่านและแปลงไฟล์ CSV รองรับการแตกเซกชัน
-└── tests/
+└── tests/                                # ชุดทดสอบ Jest (60 Unit Tests)
     ├── models.test.js                    # Unit Tests สำหรับ Subject, LinkedList, CSV Parser
     ├── bitmask.test.js                   # Unit Tests สำหรับ Bitmask, Collision, Pre-blocking
     ├── scheduler.test.js                 # Unit Tests สำหรับ MRV, Backtracking, validateMove
-    └── bst.test.js                       # Unit Tests สำหรับ BST, Secondary Index, Output
+    ├── bst.test.js                       # Unit Tests สำหรับ BST, Secondary Index, Output
+    └── server.test.js                    # Unit Tests สำหรับ Express REST API
 ```
 
 ---
@@ -87,7 +99,7 @@ timetable-scheduler-js/
    ```bash
    cd group-project
    ```
-2. ติดตั้ง Dependencies (Jest สำหรับการทดสอบ):
+2. ติดตั้ง Dependencies:
    ```bash
    npm install
    ```
@@ -97,11 +109,10 @@ timetable-scheduler-js/
 ## ⚡ คำสั่งเริ่มต้นใช้งานอย่างรวดเร็ว (Quick Start)
 
 ### 1. เปิดเว็บแอปพลิเคชัน (Interactive Web UI)
-เปิด Web Server และเข้าใช้งานผ่านหน้าเว็บบนเบราว์เซอร์:
 ```bash
 npm run server
 ```
-จากนั้นเปิดเบราว์เซอร์ไปที่: **`http://localhost:3000`**
+เปิดเบราว์เซอร์ไปที่: **`http://localhost:3000`**
 
 ### 2. สั่งรันระบบจัดตารางสอนผ่าน Console (CLI Pipeline)
 พิมพ์คำสั่งเดียว ระบบจะอ่านข้อมูล CSV จัดตารางทั้งหมด และพิมพ์ตารางสอนของชั้นปีที่ 1-4 ออกมา:
@@ -156,9 +167,38 @@ npm test
 
 ---
 
-## 🛠️ ตัวอย่างการเรียกใช้งาน API ในโค้ด
+## 🌐 คู่มือการใช้งาน REST API Endpoints
 
-คุณสามารถ Import ฟังก์ชันและคลาสไปประยุกต์ใช้งานใน Script ของตนเองได้อย่างอิสระผ่าน ES Modules:
+เซิร์ฟเวอร์ Express ให้บริการ REST API ที่พอร์ต `3000`:
+
+| Method | Endpoint | Request Body / Params | คำอธิบาย | ตัวอย่าง Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `POST` | `/api/schedule/auto` | - | สั่งรัน Pipeline จัดตารางอัตโนมัติใหม่ทั้งหมด | `{"success": true, "totalSubjects": 11}` |
+| `GET` | `/api/schedule/year/:year` | `:year` (1–4) | ดึงตารางเรียนของชั้นปีที่ระบุในระดับ $O(1)$ | `{"success": true, "year": 2, "count": 5, "subjects": [...]}` |
+| `POST` | `/api/schedule/move` | `{"courseId": "ENE210", "section": 1, "newDay": 3, "newStartTime": 0, "newRoom": "N18_Room1"}` | ตรวจสอบและย้ายวิชา (Drag & Drop) หากชนจะคืน Error | `{"success": true, "valid": true}` หรือ `{"success": false, "error": "Teacher Collision"}` |
+| `GET` | `/api/search/:courseId` | `:courseId` (เช่น `ENE210`) | ค้นหาวิชาและทุกเซกชันผ่าน BST ใน $O(\log N)$ | `{"success": true, "found": true, "courseId": "ENE210", "sections": [...]}` |
+
+---
+
+## 🖥️ คู่มือการใช้งานหน้าเว็บ Interactive Web UI
+
+เมื่อเปิดหน้าเว็บที่ **`http://localhost:3000`**:
+
+1. **การสลับดูตารางเรียนตามชั้นปี (Year Tabs):**
+   - คลิกที่แท็บ **Year 1**, **Year 2**, **Year 3**, หรือ **Year 4** ที่แถบควบคุมด้านบน ระบบจะดึงข้อมูลผ่าน Secondary Index ในระดับ $O(1)$ มาวาดตารางทันที
+2. **การลากและวางเพื่อเปลี่ยนเวลา (HTML5 Drag & Drop):**
+   - คลิกค้างที่การ์ดวิชา แล้วลากไปยังช่องวันและเวลาใหม่ที่ต้องการ
+   - หากช่องใหม่ **ว่างและไม่ชน**: การ์ดจะย้ายไปยังตำแหน่งใหม่ และมีแจ้งเตือนสีเขียว ✅
+   - หากช่องใหม่ **ชนกับเงื่อนไข** (อาจารย์ไม่ว่าง, ห้องซ้ำ, หรือชั้นปีเดียวกันมีเรียน): การ์ดจะดีดกลับที่เดิมทันที พร้อมแบนเนอร์แจ้งเตือนสีแดง ⚠️ ระบุสาเหตุที่ชัดเจน เช่น `'Move Rejected: Teacher Collision'`
+3. **การค้นหารายวิชาด่วน ($O(\log N)$ BST Search):**
+   - พิมพ์รหัสวิชาในช่อง Search (เช่น `ENE210` หรือ `GEN101`) แล้วกด Enter หรือคลิกปุ่มค้นหา
+   - ผลลัพธ์จะแสดงจำนวนเซกชัน วันเวลาที่เรียน อาจารย์ผู้สอน และห้องเรียน พร้อมปุ่ม **"Go to Year X"** เพื่อพาไปยังตารางของชั้นปีนั้นทันที
+4. **ปุ่ม Run Auto-Schedule:**
+   - กดปุ่ม **"Run Auto-Schedule"** เมื่อต้องการรีเซ็ตและจัดตารางใหม่ทั้งหมดจากไฟล์ CSV
+
+---
+
+## 🛠️ ตัวอย่างการเรียกใช้งาน API ในโค้ด
 
 ### ตัวอย่างที่ 1: การจัดตารางอัตโนมัติแบบครบวงจร
 ```javascript
@@ -234,7 +274,6 @@ year2Subjects.forEach(s => {
 ---
 
 ### ตัวอย่างที่ 4: การจำลองการลากสลับเวลา (Drag-and-Drop) ด้วย `validateMove`
-เมื่อผู้ใช้ในหน้าเว็บต้องการลากวิชาเปลี่ยนวัน เวลา หรือห้องเรียน:
 ```javascript
 import { validateMove } from './src/index.js';
 
@@ -245,7 +284,6 @@ const subject = bst.search('ENE210').subjects[0];
 const moveResult = validateMove(subject, 4, 0);
 
 if (!moveResult.success) {
-  // ระบบจะแจ้งเตือนสาเหตุที่ชน เช่น 'Teacher Collision', 'Room Collision', หรือ 'Year Collision'
   console.warn(`⚠️ ย้ายวิชาไม่สำเร็จ สาเหตุ: ${moveResult.error}`);
   // บิตมาสก์และสถานะของวิชาจะถูกย้อนกลับ (Revert) เป็นค่าเดิม 100% ป้องกันข้อมูลพัง
 } else {
@@ -272,7 +310,7 @@ if (swapResult.success) {
 
 ---
 
-## 🔍 การทำงานของแต่ละโมดูล
+## 🔍 การทำงานของแต่ละโมดูลใน `src/`
 
 ### 1. `src/models/Subject.js`
 เก็บข้อมูลรายละเอียดของวิชา 1 รายการ (หรือ 1 Section) ประกอบด้วย:
@@ -311,11 +349,15 @@ Singly Linked List พร้อม Node:
 - **Secondary Index (`scheduleByYear`)**: อาร์เรย์ที่เก็บการอ้างอิง (Reference) ไปยังออบเจกต์รายวิชาตามชั้นปี ช่วยให้การดึงตารางเรียนเฉพาะปีทำได้ในเวลา $O(1)$ ทันที
 - **`printTimetableByYear(year)`**: จัดรูปแบบและพิมพ์ตารางสอนที่จัดเสร็จแล้วออกทางหน้าจออย่างเป็นระเบียบ
 
+### 6. `src/server.js`
+- Express.js HTTP Server ให้บริการ REST API endpoints และโฮสต์ไฟล์หน้าเว็บ `public/`
+- จัดการ State ในหน่วยความจำ และเชื่อมโยงการทำงานทุกส่วนผ่าน HTTP
+
 ---
 
 ## 🧪 การทดสอบระบบ (Unit Tests)
 
-โปรเจกต์มาพร้อมกับชุดการทดสอบครอบคลุมด้วย Jest จำนวน **51 การทดสอบ** ครอบคลุม 4 ชุดทดสอบ:
+โปรเจกต์มาพร้อมกับชุดการทดสอบครอบคลุมด้วย Jest จำนวน **60 การทดสอบ** ครอบคลุม 5 ชุดทดสอบ:
 
 ```bash
 npm test
@@ -323,21 +365,22 @@ npm test
 
 ผลลัพธ์การทดสอบ:
 ```text
-PASS tests/bst.test.js
+PASS tests/server.test.js
 PASS tests/scheduler.test.js
+PASS tests/bst.test.js
 PASS tests/models.test.js
 PASS tests/bitmask.test.js
 
-Test Suites: 4 passed, 4 total
-Tests:       51 passed, 51 total
+Test Suites: 5 passed, 5 total
+Tests:       60 passed, 60 total
 Snapshots:   0 total
-Time:        0.802 s
+Time:        1.325 s
 Ran all test suites.
 ```
 
 ---
 
-## 👥 ผู้จัดทำและข้อมูลโครงงาน
+## 👥 ข้อมูลโครงงาน
 - **วิชา:** ENE230 Data Structures and Algorithms
 - **ภาควิชา:** วิศวกรรมอิเล็กทรอนิกส์และโทรคมนาคม (ENE)
 - **สถาบัน:** มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าธนบุรี (KMUTT)

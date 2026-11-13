@@ -1,78 +1,117 @@
-# course-group-project
 # 🏫 SmartSchedule : Hybrid Automated Timetable Generator
 
-**SmartSchedule** คือระบบจัดตารางสอนและตารางเรียนอัตโนมัติ ที่ผสมผสานการทำงานระหว่าง **ระบบจัดอัตโนมัติ (Automate)** และ **ระบบจัดการด้วยมือ (Manual/Hybrid)** โดยออกแบบสถาปัตยกรรมโครงสร้างข้อมูล (Data Structures) และอัลกอริทึมให้มีประสิทธิภาพสูงสุด ประหยัดหน่วยความจำ และสามารถจัดการปัญหา "ตารางชน" ได้แบบ Real-time
+**SmartSchedule** คือระบบจัดตารางสอนและตารางเรียนอัตโนมัติ (Automated Timetable Scheduler) พัฒนาด้วย **Node.js (ES Modules)** ที่ผสมผสานการทำงานระหว่าง **ระบบจัดอัตโนมัติ (Automate)** และ **ระบบจัดการด้วยมือ (Manual/Hybrid Drag & Drop)** โดยออกแบบโครงสร้างข้อมูล (Data Structures) และอัลกอริทึม (Algorithms) ให้มีประสิทธิภาพสูงสุดในระดับ $O(1)$ และ $O(\log N)$
 
 ---
 
 ## ✨ Features (คุณสมบัติเด่น)
 
-- **🚀 High-Speed Collision Detection:** ตรวจสอบการทับซ้อนของตารางเรียนอาจารย์และห้องเรียนในระดับ O(1) ด้วยเทคนิค **Bitmasking** 
-- **🧠 MRV Heuristics:** จัดเรียงความสำคัญของวิชาอัตโนมัติ ระบบจะเลือกจัดวิชาที่มีเงื่อนไขซับซ้อนที่สุดก่อน (Fail-first principle)
-- **⚙️ Hybrid Scheduling:** 
-  - **Pre-Assignment:** ผู้ใช้สามารถล็อคเวลา/อาจารย์ให้รายวิชาที่ต้องการได้ล่วงหน้า
-  - **Auto-Fill:** ระบบจัดตารางส่วนที่เหลืออัตโนมัติโดยหลบหลีกเวลาที่ถูกล็อคไว้
-  - **Post-Tuning:** ปรับแก้สลับวิชา (Swap) ภายหลังระบบจัดเสร็จ พร้อมระบบแจ้งเตือนเมื่อเวลาชนกัน
-- **🔍 O(log N) Fast Search:** ค้นหารายวิชาและดึงตารางสอนได้อย่างรวดเร็ว
+- **🚀 High-Speed Collision Detection ($O(1)$):** ตรวจสอบการทับซ้อนของตารางเรียนอาจารย์, ห้องเรียน, และชั้นปีพร้อมกันในระดับ $O(1)$ ด้วยเทคนิค **64-bit Bitmasking (`BigInt`)**
+- **🧠 MRV Heuristics:** จัดเรียงความสำคัญของวิชาอัตโนมัติด้วยหลักการ Minimum Remaining Values / Fail-First ดันวิชาที่จัดยาก (ชั่วโมงยาว/ห้องแล็บเฉพาะ) ขึ้นมาจัดก่อน
+- **⚙️ Hybrid Scheduling:**
+  - **Pre-Assignment:** ล็อคเวลาและห้องเรียนสำหรับวิชาบังคับล่วงหน้า
+  - **Auto-Fill:** ระบบ Backtracking จัดตารางส่วนที่เหลืออัตโนมัติโดยหลบหลีกเวลาที่ถูกล็อคและเวลาไม่ว่างของอาจารย์
+  - **Post-Tuning (Drag & Drop):** ผู้ใช้สามารถลากสลับวิชาบนหน้าเว็บได้แบบ Real-time พร้อมระบบแจ้งเตือนและ Rollback อัตโนมัติหากเกิดการชน (Teacher/Room/Year Collision)
+- **🔍 O(log N) Fast BST Search:** ค้นหารายวิชาและดึงข้อมูลทุกเซกชันได้อย่างรวดเร็วด้วย **Binary Search Tree**
+- **⚡ O(1) Secondary Indexing:** ดึงตารางเรียนเฉพาะชั้นปี (ปี 1–4) ออกมาแสดงผลได้ในเวลา $O(1)$ ทันทีผ่าน `scheduleByYear`
+- **🌐 Interactive Web UI:** หน้าเว็บกราฟิก Responsive แสดงตารางเรียนจันทร์–ศุกร์ สลับชั้นปี และรองรับการลากวาง (HTML5 Drag & Drop)
 
 ---
 
 ## 🏗️ System Architecture & Workflow
 
-ระบบทำงานผ่าน 6 ขั้นตอนหลัก โดยใช้โครงสร้างข้อมูลที่เหมาะสม (Right Tool for the Right Job) ในแต่ละช่วงเวลา ดังนี้:
+ระบบทำงานผ่าน 7 ขั้นตอนหลัก โดยเลือกใช้โครงสร้างข้อมูลที่เหมาะสมที่สุด (Right Tool for the Right Job) ในแต่ละช่วงเวลา:
 
-### 1. 📥 Import Data (นำเข้าข้อมูล)
-- **Data Structure:** `Singly Linked List`
-- **การทำงาน:** อ่านข้อมูลรายวิชา อาจารย์ และเงื่อนไขจากไฟล์ (เช่น CSV) แล้วสร้าง Node ต่อท้ายไปเรื่อยๆ (O(1) Insertion) ทำให้รองรับข้อมูลขนาดใหญ่ได้โดยไม่ต้องจองหน่วยความจำล่วงหน้า
-- **Hybrid Support:** Node จะมี Flag `is_locked` สำหรับวิชาที่ผู้ใช้ต้องการจัดด้วยมือ
+```mermaid
+flowchart TD
+    A["1. นำเข้าข้อมูล CSV (Subjects & Teachers)"] -->|สร้าง Node ต่อท้าย O(1)| B["Singly Linked List"]
+    B -->|วิชาบังคับ isLocked = true| C["2. Pre-Assignment & Teacher Blocks"]
+    C -->|เซ็ตบิต 64-bit BigInt| D["Bitmask Timetables (Teacher/Room/Year)"]
+    B -->|วิชาที่เหลือ isLocked = false| E["3. ย้ายลง Array & MRV QuickSort"]
+    E -->|เรียงลำดับ Fail-first| F["4. Recursive Backtracking Solver"]
+    D <-->|Bitwise AND เช็คการชน O(1)| F
+    F -->|ได้ตารางสมบูรณ์| G["5. สร้างดัชนี BST & Secondary Index"]
+    G -->|ค้นหารายวิชา O(log N)| H["BST.search(courseId)"]
+    G -->|ดึงตารางรายชั้นปี O(1)| I["scheduleByYear[yearLevel]"]
+    G -->|Express REST API| J["6. Web Server (src/server.js)"]
+    J <-->|HTML5 Drag & Drop + Post-Tuning| K["7. Interactive Web UI (public/)"]
+```
 
-### 2. 🔒 Manual Pre-Assignment (จัดการเงื่อนไขพิเศษ)
-- **Data Structure:** `Bitmask` (64-bit Integer) หรือ `Hash Map`
-- **การทำงาน:** ผู้ใช้เลือกล็อคเวลาสำหรับบางวิชา ระบบจะทำการเซ็ตบิตสถานะของอาจารย์และห้องเรียนในเวลานั้นให้เป็น `1` (จองแล้ว) ทันที และเปลี่ยนสถานะวิชานั้นเป็น `is_locked = true`
+| ขั้นตอน | โครงสร้างข้อมูล / อัลกอริทึม | ความซับซ้อน (Time Complexity) | หน้าที่ |
+| :--- | :--- | :--- | :--- |
+| **Phase 1: Import** | Singly Linked List | $O(1)$ Insertion | แตก Section และรองรับข้อมูลขนาดใหญ่โดยไม่ต้องจองหน่วยความจำล่วงหน้า |
+| **Phase 2: Bitmask** | 64-bit Bitmask (`BigInt`) | $O(1)$ Collision Check | ตรวจสอบการชนของอาจารย์, ห้องเรียน, และชั้นปีพร้อมกัน |
+| **Phase 3: Sort** | QuickSort + MRV Heuristics | $O(N \log N)$ | จัดเรียงวิชายาก (ชั่วโมงยาว/ห้องแล็บ) ขึ้นมาทำก่อน |
+| **Phase 4: Solve** | Recursive Backtracking | $O(S^N)$ (Pruned) | ลองวางเวลา หากชนจะ Backtrack ย้อนกลับและล้างบิต |
+| **Phase 5: Tuning** | Drag-and-Drop Validation | $O(1)$ | ตรวจสอบความถูกต้องของการย้าย/สลับคาบเรียน พร้อม Rollback |
+| **Phase 6: Index** | Binary Search Tree + Secondary Index | ค้นหา $O(\log N)$, ชั้นปี $O(1)$ | สร้างดัชนีสืบค้นรหัสวิชา และดึงข้อมูลตารางแยกตามชั้นปี |
+| **Phase 7: Web UI** | Express.js + HTML5 Drag & Drop | Real-time | ให้บริการ REST API และหน้าเว็บอินเตอร์แอคทีฟ |
 
-### 3. 🗂️ Sort & Prepare (เตรียมข้อมูลสำหรับระบบออโต้)
-- **Data Structure:** `Array` (หรือ `std::vector`)
-- **การทำงาน:** โอนย้ายข้อมูลวิชาที่ยังไม่ถูกล็อค (Unassigned) จาก Linked List ลง Array เพื่อให้รองรับ Random Access (O(1)) จากนั้นใช้ **Quick Sort** (O(N log N)) เรียงลำดับวิชาตามหลักการ Minimum Remaining Values (MRV) เพื่อดันวิชาที่จัดยากขึ้นมาทำก่อน
+---
 
-### 4. 🤖 Auto-Scheduling (จัดตารางอัตโนมัติ)
-- **Algorithm:** `Backtracking` (Depth-First Search)
-- **การทำงาน:** 
-  - **Forward:** ระบบหยิบวิชาจาก Array มาลองวางในช่องเวลา โดยใช้ Bitwise `AND` เช็คการชน ถ้าระบบเจอช่องที่ผู้ใช้ล็อคไว้ (บิตเป็น `1`) ระบบจะข้ามไปหาช่องว่างถัดไปเอง
-  - **Backtrack:** หากรันไปจนเจอทางตัน (ไม่มีช่องลง) ระบบจะถอยหลังกลับไปแก้บิตวิชาก่อนหน้าให้เป็น `0` แล้วลองสลับไปลงช่องทางเลือกอื่น
+## 📂 โครงสร้างโฟลเดอร์โปรเจกต์ (Project Structure)
 
-### 5. 🛠️ Post-Tuning (ปรับแก้ตารางหลังจัดเสร็จ)
-- **การทำงาน:** แสดงผลตารางที่จัดเสร็จสมบูรณ์ หากผู้ใช้ต้องการลากเปลี่ยนเวลา (Drag & Drop) ระบบจะใช้ Bitwise ตรวจสอบสถานะ หากช่องใหม่ซ้อนทับ ระบบจะแจ้งเตือนและเสนอให้สลับวิชา (Swap) 
-
-### 6. 🔍 Indexing & Search (สร้างดัชนีและค้นหา)
-- **Data Structure:** `Binary Search Tree (BST)`
-- **การทำงาน:** เมื่อตารางถูกยืนยัน (Save) ข้อมูลทั้งหมดจะถูกนำไปสร้าง BST โดยใช้ "รหัสวิชา" เป็น Key
-  - ค้นหาตารางของวิชาได้อย่างรวดเร็วในระดับ O(log N)
-  - พิมพ์รายงานตารางสอนเรียงตามรหัสวิชาได้ทันทีผ่าน In-order Traversal
+```text
+timetable-scheduler-js/
+├── package.json                          # กำหนดค่าโปรเจกต์ (Type: module, scripts: start, server, test)
+├── README.md                             # ภาพรวมโปรเจกต์และคำแนะนำเบื้องต้น
+├── USAGE_GUIDE.md                        # คู่มือการใช้งานฉบับสมบูรณ์ (ภาษาไทย)
+├── GITHUB_SETUP.md                       # คำแนะนำการอัปโหลดโค้ดขึ้น GitHub
+├── push_to_github.bat                    # สคริปต์อัตโนมัติสำหรับอัปโหลดขึ้น GitHub (Windows Batch)
+├── push_to_github.ps1                    # สคริปต์อัตโนมัติสำหรับอัปโหลดขึ้น GitHub (PowerShell)
+├── ai_implementation_blueprint_js.md     # แผนแม่บทการพัฒนา Phase 1 ถึง Phase 10
+├── data/
+│   ├── sample_subjects_input_database.csv  # ฐานข้อมูลรายวิชา, ชั้นปี, เซกชัน, และการล็อคเวลา
+│   └── sample_teachers_input_database.csv  # ฐานข้อมูลเงื่อนไขเวลาที่อาจารย์ไม่ว่าง
+├── public/                               # ไฟล์ส่วนหน้าเว็บ (Frontend UI)
+│   ├── index.html                        # หน้าต่างตารางเรียน, แถบสลับชั้นปี, ช่องค้นหา BST
+│   ├── style.css                         # รูปแบบหน้าเว็บ Responsive & Modern Grid
+│   └── app.js                            # ตรรกะ Frontend: HTML5 Drag & Drop, API Fetching
+├── src/
+│   ├── index.js                          # Core Entry Point / API Export และ CLI Runner
+│   ├── server.js                         # Express.js REST API Web Server
+│   ├── models/
+│   │   ├── Subject.js                    # คลาสโมเดล Subject (พร้อมเมธอด .clone())
+│   │   ├── LinkedList.js                 # Singly Linked List และ Node สำหรับการแตก Section
+│   │   └── BST.js                        # Binary Search Tree (O(log n)) และ Secondary Index (O(1))
+│   └── core/
+│       ├── bitmaskHelper.js              # ตรรกะบิตมาสก์ BigInt (อาจารย์, ห้อง, ชั้นปี)
+│       ├── scheduler.js                  # MRV Sorting, Backtracking Solver, และ validateMove
+│       └── csvParser.js                  # Parser อ่านและแปลงไฟล์ CSV รองรับการแตก Section
+└── tests/                                # ชุดทดสอบ Jest (60 Unit Tests ผ่าน 100%)
+    ├── models.test.js                    # ทดสอบ Subject, LinkedList, CSV Parser
+    ├── bitmask.test.js                   # ทดสอบ Bitmask, Collision, Pre-blocking
+    ├── scheduler.test.js                 # ทดสอบ MRV, Backtracking Solver, validateMove
+    ├── bst.test.js                       # ทดสอบ BST Invariant, Search O(log n), Output
+    └── server.test.js                    # ทดสอบ Express REST API Endpoints
+```
 
 ---
 
 ## 💻 Tech Stack
-- **Language & Runtime:** JavaScript / Node.js (ES Modules)
-- **Data Structures:** Singly Linked List, 64-bit Bitmask (`BigInt`), Dynamic Array, Binary Search Tree (BST), Secondary Index Hash Map
-- **Core Algorithms:** Recursive Backtracking, QuickSort ($O(N \log N)$), Minimum Remaining Values (MRV) Heuristics, In-order Traversal
-- **Testing Framework:** Jest
+- **Language & Runtime:** JavaScript / Node.js (ES Modules, Node v18+)
+- **Web Framework:** Express.js
+- **Data Structures:** Singly Linked List, 64-bit Bitmask (`BigInt`), Dynamic Array, Binary Search Tree (BST), Secondary Index Array
+- **Core Algorithms:** Recursive Backtracking (DFS), QuickSort ($O(N \log N)$), Minimum Remaining Values (MRV) Heuristics, In-order Traversal
+- **Testing Framework:** Jest (`--experimental-vm-modules`)
 
 ---
 
 ## 🚀 Getting Started (การติดตั้งและใช้งาน)
-
-อ่านคู่มือการใช้งานฉบับสมบูรณ์ได้ที่ **[USAGE_GUIDE.md](file:///d:/University/university-coursework/year-2/term-1/ENE230/group-project/USAGE_GUIDE.md)**
 
 ### 1. ติดตั้ง Dependencies
 ```bash
 npm install
 ```
 
-### 2. เปิดใช้งานหน้าเว็บ Interactive Web UI
+### 2. เปิดใช้งานหน้าเว็บ Interactive Web UI (แนะนำ)
 ```bash
 npm run server
 ```
 เปิดเบราว์เซอร์ไปที่: **`http://localhost:3000`**
+- สามารถสลับแท็บดูตารางเรียนของชั้นปีที่ 1, 2, 3, 4 ได้ทันที
+- ทดลองลากและวางการ์ดรายวิชา (Drag & Drop) เพื่อทดสอบระบบตรวจจับเวลาชนแบบ Real-time
+- ทดลองพิมพ์ค้นหารหัสวิชาในช่อง Search เพื่อทดสอบ $O(\log N)$ BST Search
 
 ### 3. รันระบบจัดตารางสอนผ่าน Console (CLI Pipeline)
 ```bash
@@ -83,16 +122,40 @@ npm start
 node src/index.js
 ```
 
-### 4. รัน Unit Tests (ครอบคลุม 60 การทดสอบ)
+### 4. รัน Unit Tests ทั้งหมด (ครอบคลุม 60 การทดสอบ)
 ```bash
 npm test
 ```
 
 ---
 
-## 📖 เอกสารเพิ่มเติม
-- **[USAGE_GUIDE.md](file:///d:/University/university-coursework/year-2/term-1/ENE230/group-project/USAGE_GUIDE.md)**: คู่มือการใช้งานอย่างละเอียด รูปแบบไฟล์ CSV ตัวอย่างการเรียกใช้งาน API และการทำงานของแต่ละโมดูล
-- **[ai_implementation_blueprint_js.md](file:///d:/University/university-coursework/year-2/term-1/ENE230/group-project/ai_implementation_blueprint_js.md)**: แผนการพัฒนาสถาปัตยกรรมทั้ง 6 เฟส
+## 🧪 ผลลัพธ์การรัน Unit Tests
 
-## 🤝 Contributing
-โปรเจกต์นี้เปิดรับการมีส่วนร่วม หากคุณมีไอเดียในการปรับปรุง Heuristics สำหรับการจัดตาราง หรือเพิ่มประสิทธิภาพ UI สามารถ Pull Request ได้เลย!
+```text
+PASS tests/server.test.js
+PASS tests/scheduler.test.js
+PASS tests/bst.test.js
+PASS tests/models.test.js
+PASS tests/bitmask.test.js
+
+Test Suites: 5 passed, 5 total
+Tests:       60 passed, 60 total
+Snapshots:   0 total
+Time:        1.325 s
+Ran all test suites.
+```
+
+---
+
+## 📖 เอกสารอ่านเพิ่มเติม
+- **[USAGE_GUIDE.md](file:///d:/University/university-coursework/year-2/term-1/ENE230/group-project/USAGE_GUIDE.md)**: คู่มือการใช้งานอย่างละเอียด สเปกไฟล์ CSV, คู่มือ REST API, และตัวอย่างโค้ด
+- **[GITHUB_SETUP.md](file:///d:/University/university-coursework/year-2/term-1/ENE230/group-project/GITHUB_SETUP.md)**: ขั้นตอนการอัปโหลดโค้ดขึ้น GitHub Repository
+- **[ai_implementation_blueprint_js.md](file:///d:/University/university-coursework/year-2/term-1/ENE230/group-project/ai_implementation_blueprint_js.md)**: แผนแม่บทการพัฒนาโครงงาน
+
+---
+
+## 👥 ข้อมูลโครงงาน
+- **วิชา:** ENE230 Data Structures and Algorithms
+- **ภาควิชา:** วิศวกรรมอิเล็กทรอนิกส์และโทรคมนาคม (ENE)
+- **คณะ:** วิศวกรรมศาสตร์
+- **สถาบัน:** มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าธนบุรี (KMUTT)
