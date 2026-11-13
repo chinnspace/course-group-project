@@ -42,6 +42,7 @@ flowchart TD
 | **Phase 4: Solve** | Recursive Backtracking | $O(S^N)$ (Pruned ด้วย Bitmask) | ลองวางเวลา หากชนหรือตันจะ Backtrack ถอยกลับและล้างบิต |
 | **Phase 5: Tuning** | Drag-and-Drop Validation | $O(1)$ | ตรวจสอบความถูกต้องของการย้าย/สลับคาบเรียน พร้อมรายงานสาเหตุที่ชน |
 | **Phase 6: Index** | Binary Search Tree + Secondary Index | ค้นหาวิชา $O(\log N)$, ดึงรายชั้นปี $O(1)$ | สร้างดัชนีค้นหาและรายงานผลตารางเรียนทางหน้าจอ |
+| **Phase 7: Web UI** | Express.js + HTML5 Drag & Drop UI | Real-time | หน้าเว็บ Interactive แสดงผลตารางเรียนสลับปี 1-4 และลากย้ายวิชาแบบ Real-time |
 
 ---
 
@@ -95,7 +96,14 @@ timetable-scheduler-js/
 
 ## ⚡ คำสั่งเริ่มต้นใช้งานอย่างรวดเร็ว (Quick Start)
 
-### 1. สั่งรันระบบจัดตารางสอนทันที (Full Pipeline)
+### 1. เปิดเว็บแอปพลิเคชัน (Interactive Web UI)
+เปิด Web Server และเข้าใช้งานผ่านหน้าเว็บบนเบราว์เซอร์:
+```bash
+npm run server
+```
+จากนั้นเปิดเบราว์เซอร์ไปที่: **`http://localhost:3000`**
+
+### 2. สั่งรันระบบจัดตารางสอนผ่าน Console (CLI Pipeline)
 พิมพ์คำสั่งเดียว ระบบจะอ่านข้อมูล CSV จัดตารางทั้งหมด และพิมพ์ตารางสอนของชั้นปีที่ 1-4 ออกมา:
 ```bash
 npm start
@@ -105,7 +113,7 @@ npm start
 node src/index.js
 ```
 
-### 2. รัน Unit Tests ตรวจสอบความถูกต้องทั้งหมด (51 การทดสอบ)
+### 3. รัน Unit Tests ตรวจสอบความถูกต้องทั้งหมด (60 การทดสอบ)
 ```bash
 npm test
 ```

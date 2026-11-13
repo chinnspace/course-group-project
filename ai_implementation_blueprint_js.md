@@ -84,3 +84,57 @@ timetable-scheduler-js/
 2. As we insert all scheduled Subjects (both locked and auto-scheduled) into the BST, we must also build a Secondary Index: an array `scheduleByYear[yearLevel]` that stores references to the Subject objects, so we can output timetables per year in O(1) time.
 3. Write a function `printTimetableByYear(year)` that fetches data from `scheduleByYear` and prints a formatted schedule to the console.
 4. Create `tests/bst.test.js`: Write Jest tests to verify BST insertion, searching by `courseId` in O(log n), and that the secondary index correctly groups subjects by year level."
+
+### 🟦 Phase 7: Express REST API & Frontend UI (Timetable Grid + Drag & Drop)
+
+**Prompt to AI:**
+"Please implement Phase 7: Web Server and Interactive Frontend UI.
+
+1. Create `src/server.js`: Set up an Express.js server serving the `public/` folder and providing REST API endpoints:
+   - `POST /api/schedule/auto`: Runs CSV parsing, teacher pre-blocking, MRV sorting, Backtracking scheduling, and BST/Secondary Index building.
+   - `GET /api/schedule/year/:year`: Returns the scheduled subjects for a specific year level (1–4) from `scheduleByYear`.
+   - `POST /api/schedule/move`: Receives `{ courseId, section, newDay, newStartTime, newRoom }`, looks up the subject, calls `validateMove()`, and returns success or the collision error message.
+   - `GET /api/search/:courseId`: Searches a subject using the BST in O(log n).
+
+2. Create `public/index.html` and `public/style.css`: Build a clean, responsive timetable grid UI (Monday–Friday rows, time slot columns) with:
+   - Year-level tabs (Year 1, Year 2, Year 3, Year 4).
+   - An 'Auto-Schedule' button, a course search bar, and a notification banner for alerts.
+   - Distinct visual badges for `Compulsory` (locked) vs. `Department` courses.
+
+3. Create `public/app.js`: Fetch timetable data for the selected year, render course blocks spanning their `hours` duration, and implement HTML5 Drag-and-Drop (`dragstart`, `dragover`, `drop`) so users can drag courses to new slots. On drop, call `POST /api/schedule/move`; if a collision occurs, display an alert and revert the card's position."
+
+### 🟦 Phase 8: Export & Persistence (CSV / JSON Save & Load)
+
+**Prompt to AI:**
+"Please implement Phase 8: State Persistence and File Exporting.
+
+1. Create `src/core/exportHelper.js`:
+   * Write `exportScheduleToCSV(yearLevel)`: Formats the scheduled subjects for a given year (or all years) from `scheduleByYear` into a downloadable CSV string.
+   * Write `saveScheduleState(filePath, subjectsList, bitmaskStates)`: Serializes the current scheduled subjects and converts `BigInt` bitmasks to strings (`.toString()`) so they can be safely saved into `data/saved_schedule.json`.
+   * Write `loadScheduleState(filePath)`: Reads `data/saved_schedule.json`, parses the bitmask strings back into `BigInt`, and rebuilds the in-memory BST and `scheduleByYear` index.
+2. Update `src/server.js` to add endpoints:
+   * `GET /api/export/csv/:year`: Triggers a CSV file download of the timetable.
+   * `POST /api/schedule/save` and `POST /api/schedule/load`: Saves/restores the current session state.
+3. Update `public/index.html` and `public/app.js` to add 'Export CSV', 'Save State', and 'Load State' buttons on the toolbar.
+4. Create `tests/export.test.js`: Write Jest tests to verify `BigInt` serialization/deserialization and CSV export formatting."
+
+### 🟦 Phase 9: Advanced UI Controls (CSV Uploader & Pre-Assignment Form)
+
+**Prompt to AI:**
+"Please implement Phase 9: Advanced UI Controls for Input & Pre-Assignment.
+
+1. Update `src/server.js` (using `multer` or raw body parsing) to add:
+   * `POST /api/upload/subjects` and `POST /api/upload/teachers`: Allows uploading new `.csv` files directly from the browser to overwrite `data/subjects.csv` and `data/teachers.csv`.
+   * `POST /api/preassign/lock`: Allows locking a compulsory subject to a specific day/time/room or adding a teacher unavailability block directly via API before running auto-schedule.
+2. Update `public/index.html`, `public/style.css`, and `public/app.js`:
+   * Add a 'Data & Constraints' modal/panel on the UI with file upload inputs for `subjects.csv` and `teachers.csv`.
+   * Add an interactive 'Pre-Assign / Block Time' form where admins can select a course or teacher, pick a day/time, and lock it into the bitmask prior to clicking 'Auto-Schedule'."
+
+### 🟦 Phase 10: Dockerization & Deployment
+
+**Prompt to AI:**
+"Please implement Phase 10: Dockerization for Production Deployment.
+
+1. Create `Dockerfile`: Use an official lightweight Node.js LTS image (e.g., `node:20-alpine`), set the working directory, copy `package*.json`, install production dependencies (`npm ci --only=production`), copy `src/`, `public/`, and `data/`, expose port `3000`, and define `CMD ["node", "src/server.js"]`.
+2. Create `docker-compose.yml`: Configure the `smartschedule` service mapping port `3000:3000` and mounting `./data:/app/data` as a persistent volume so uploaded CSVs and saved JSON schedules persist across container restarts.
+3. Create `.dockerignore` to exclude `node_modules`, `tests`, and `.git` from the Docker build context."

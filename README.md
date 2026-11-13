@@ -68,7 +68,13 @@
 npm install
 ```
 
-### 2. รันระบบจัดตารางสอนทันที (Full Pipeline)
+### 2. เปิดใช้งานหน้าเว็บ Interactive Web UI
+```bash
+npm run server
+```
+เปิดเบราว์เซอร์ไปที่: **`http://localhost:3000`**
+
+### 3. รันระบบจัดตารางสอนผ่าน Console (CLI Pipeline)
 ```bash
 npm start
 ```
@@ -77,7 +83,7 @@ npm start
 node src/index.js
 ```
 
-### 3. รัน Unit Tests (ครอบคลุม 51 การทดสอบ)
+### 4. รัน Unit Tests (ครอบคลุม 60 การทดสอบ)
 ```bash
 npm test
 ```

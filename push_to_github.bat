@@ -5,7 +5,7 @@ echo   SmartSchedule - Upload Code to GitHub Script
 echo ===================================================
 echo.
 
-set /p REPO_URL="Enter your GitHub Repository URL (e.g. https://github.com/username/repo.git): "
+set /p REPO_URL="https://github.com/chinnspace/course-group-project.git"
 
 if "%REPO_URL%"=="" (
     echo Error: Repository URL cannot be empty.
