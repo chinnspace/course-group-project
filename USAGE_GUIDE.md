@@ -41,7 +41,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | **Phase 1: Import** | Singly Linked List | $O(1)$ ต่อการ Append | รองรับการแตก Section และข้อมูลขนาดใหญ่โดยไม่ต้องจองพื้นที่ล่วงหน้า |
 | **Phase 2: Bitmask** | 64-bit Bitmask (`BigInt`) | $O(1)$ ต่อการเช็คและเซ็ตบิต | ตรวจสอบการทับซ้อนของตารางอาจารย์, ห้องเรียน, และชั้นปีพร้อมกัน |
-| **Phase 3: Sort** | QuickSort + MRV Heuristics | $O(N \log N)$ | ดันวิชาที่จัดยากที่สุด (ชั่วโมงยาว/ห้องแล็บเฉพาะ) ขึ้นมาจัดก่อน |
+| **Phase 3: Sort & Filter** | QuickSort + MRV Heuristics + Teacher Filter | $O(N \log N)$ | กรองวิชาตามอาจารย์/วิชาที่จัดแล้ว และดันวิชายากขึ้นมาจัดก่อน |
 | **Phase 4: Solve** | Recursive Backtracking | $O(S^N)$ (Pruned ด้วย Bitmask) | ลองวางเวลา หากชนหรือตันจะ Backtrack ถอยกลับและล้างบิต |
 | **Phase 5: Tuning** | Drag-and-Drop Validation | $O(1)$ | ตรวจสอบความถูกต้องของการย้าย/สลับคาบเรียน พร้อมรายงานสาเหตุที่ชน |
 | **Phase 6: Index** | Binary Search Tree + Secondary Index | ค้นหาวิชา $O(\log N)$, ดึงรายชั้นปี $O(1)$ | สร้างดัชนีค้นหาและรายงานผลตารางเรียนทางหน้าจอ |
@@ -178,8 +178,10 @@ npm test
 
 | Method | Endpoint | Request Body / Params | คำอธิบาย | ตัวอย่าง Response |
 | :--- | :--- | :--- | :--- | :--- |
-| `POST` | `/api/schedule/auto` | - | สั่งรัน Pipeline จัดตารางอัตโนมัติใหม่ทั้งหมด | `{"success": true, "totalSubjects": 11}` |
-| `GET` | `/api/schedule/year/:year` | `:year` (1–4) | ดึงตารางเรียนของชั้นปีที่ระบุในระดับ $O(1)$ | `{"success": true, "year": 2, "count": 5, "subjects": [...]}` |
+| `POST` | `/api/schedule/auto` | `{"teacherIds": ["T_Wichai"]}` (Optional) | สั่งรัน Pipeline จัดตารางอัตโนมัติ กรองเฉพาะอาจารย์ที่เลือก (หรือทั้งหมด) พร้อมคง Bitmask จากรอบก่อนหน้า | `{"success": true, "totalSubjects": 11, "scheduledCount": 11, "subjects": [...]}` |
+| `GET` | `/api/schedule/year/:year` | `:year` (1–4) | ดึงตารางเรียนของชั้นปีที่ระบุในระดับ $O(1)$ จาก `scheduleByYear` | `{"success": true, "year": 2, "count": 5, "subjects": [...]}` |
+| `GET` | `/api/schedule/teacher/:teacherId` | `:teacherId` (เช่น `T_Wichai`) | ดึงตารางสอนของอาจารย์ที่ระบุในระดับ $O(1)$ จาก `scheduleByTeacher` | `{"success": true, "teacherId": "T_Wichai", "count": 3, "subjects": [...]}` |
+| `GET` | `/api/teachers` | - | ดึงรายชื่ออาจารย์ทั้งหมดที่มีในระบบพร้อมสถิติคาบไม่ว่าง | `{"success": true, "count": 3, "teachers": [...]}` |
 | `POST` | `/api/schedule/move` | `{"courseId": "ENE210", "section": 1, "newDay": 3, "newStartTime": 0, "newRoom": "N18_Room1"}` | ตรวจสอบและย้ายวิชา (Drag & Drop) หากชนจะคืน Error | `{"success": true, "valid": true}` หรือ `{"success": false, "error": "Teacher Collision"}` |
 | `GET` | `/api/search/:courseId` | `:courseId` (เช่น `ENE210`) | ค้นหาวิชาและทุกเซกชันผ่าน BST ใน $O(\log N)$ | `{"success": true, "found": true, "courseId": "ENE210", "sections": [...]}` |
 | `GET` | `/api/export/csv/:year` | `:year` (1–4 หรือ `all`) | ดาวน์โหลดตารางเรียนเป็นไฟล์ CSV รายปีหรือรวมทุกปี | คืนค่าเป็น Content-Type: `text/csv` และ Attachment Header |
@@ -197,17 +199,21 @@ npm test
 
 เมื่อเปิดหน้าเว็บที่ **`http://localhost:3000`**:
 
-1. **การสลับดูตารางเรียนตามชั้นปี (Year Tabs):**
-   - คลิกที่แท็บ **Year 1**, **Year 2**, **Year 3**, หรือ **Year 4** ที่แถบควบคุมด้านบน ระบบจะดึงข้อมูลผ่าน Secondary Index ในระดับ $O(1)$ มาวาดตารางทันที
-2. **การลากและวางเพื่อเปลี่ยนเวลา (HTML5 Drag & Drop):**
-   - คลิกค้างที่การ์ดวิชา แล้วลากไปยังช่องวันและเวลาใหม่ที่ต้องการ
+1. **แผงกรองอาจารย์ผู้สอน (Teacher Scheduling Filter):**
+   - มีกล่อง Checkbox ให้เลือกอาจารย์แต่ละท่าน พร้อมปุ่ม **"Select All"** และ **"Deselect All"**
+   - สามารถเลือกจัดตารางเฉพาะอาจารย์บางท่านได้ โดยระบบจะคงการจองเวลาของวิชาและอาจารย์จากรอบก่อนหน้าไว้ (Incremental Scheduling with Preserved Bitmasks) ก่อนกด **"Run Auto-Schedule"**
+2. **การสลับมุมมองตาราง (View Mode Switcher):**
+   - **"🎓 By Year Level"**: สลับดูตารางเรียนตามชั้นปี (ปี 1–4) ดึงข้อมูลผ่าน Secondary Index ในระดับ $O(1)$
+   - **"👨‍🏫 By Individual Teacher"**: สลับดูตารางสอนรายอาจารย์ผ่านดรอปดาวน์ ดึงข้อมูลจาก `scheduleByTeacher` ในระดับ $O(1)$
+3. **การลากและวางเพื่อเปลี่ยนเวลา (HTML5 Drag & Drop):**
+   - คลิกค้างที่การ์ดวิชา แล้วลากไปยังช่องวันและเวลาใหม่ที่ต้องการ (ใช้งานได้ทั้งในมุมมองชั้นปีและมุมมองอาจารย์)
    - หากช่องใหม่ **ว่างและไม่ชน**: การ์ดจะย้ายไปยังตำแหน่งใหม่ และมีแจ้งเตือนสีเขียว ✅
    - หากช่องใหม่ **ชนกับเงื่อนไข** (อาจารย์ไม่ว่าง, ห้องซ้ำ, หรือชั้นปีเดียวกันมีเรียน): การ์ดจะดีดกลับที่เดิมทันที พร้อมแบนเนอร์แจ้งเตือนสีแดง ⚠️ ระบุสาเหตุที่ชัดเจน เช่น `'Move Rejected: Teacher Collision'`
-3. **การค้นหารายวิชาด่วน ($O(\log N)$ BST Search):**
+4. **การค้นหารายวิชาด่วน ($O(\log N)$ BST Search):**
    - พิมพ์รหัสวิชาในช่อง Search (เช่น `ENE210` หรือ `GEN101`) แล้วกด Enter หรือคลิกปุ่มค้นหา
    - ผลลัพธ์จะแสดงจำนวนเซกชัน วันเวลาที่เรียน อาจารย์ผู้สอน และห้องเรียน พร้อมปุ่ม **"Go to Year X"** เพื่อพาไปยังตารางของชั้นปีนั้นทันที
-4. **ปุ่มควบคุมบนแถบ Toolbar:**
-   - **"Run Auto-Schedule"**: รีเซ็ตและรัน Backtracking จัดตารางใหม่ทั้งหมดจากไฟล์ CSV
+5. **ปุ่มควบคุมบนแถบ Toolbar:**
+   - **"Run Auto-Schedule"**: สั่ง Backtracking จัดตารางอัตโนมัติตามตัวกรองอาจารย์ที่เลือก
    - **"📥 Export CSV"**: ดาวน์โหลดตารางเรียนของชั้นปีที่กำลังดูอยู่เป็นไฟล์ `.csv` ทันที
    - **"💾 Save State"**: บันทึกการจัดตารางปัจจุบัน (รวมทั้งการลากย้ายล่าสุด) เก็บไว้ใน `data/saved_schedule.json`
    - **"📂 Load State"**: โหลดตารางที่เคยบันทึกไว้กลับมาใช้งาน พร้อมกู้คืนโครงสร้าง Bitmask และ BST ทันที
@@ -355,7 +361,7 @@ Singly Linked List พร้อม Node:
 - **`assignSlot` & `removeSlot`**: ใช้ Bitwise OR (`|`) ในการจอง และ Bitwise AND NOT (`& ~`) ในการปลดล็อคย้อนสถานะตอน Backtrack
 
 ### 4. `src/core/scheduler.js`
-- **`prepareSubjects(linkedList)`**: วนลูป Singly Linked List ถ้าเป็นวิชาที่ล็อคเวลาไว้ (`isLocked === true`) จะทำการจองบิตทันที ส่วนวิชาที่เหลือจะโอนย้ายลง Array แล้วจัดเรียงด้วย MRV QuickSort
+- **`prepareSubjects(linkedList, targetTeacherIds = [])`**: วนลูป Singly Linked List ถ้าเป็นวิชาบังคับที่ล็อคเวลาไว้ (`isLocked === true`) จะทำการจองบิตทันที กรองวิชาที่เคยถูกจัดไปแล้วในรอบก่อนหน้าออก (`assignedDay !== -1`) และกรองเฉพาะอาจารย์ตาม `targetTeacherIds` (ถ้ามีการระบุ) ส่วนวิชาที่เหลือจะโอนย้ายลง Array แล้วจัดเรียงด้วย MRV QuickSort
 - **`compareMRV(a, b)`**: เรียงวิชาที่จัดยากที่สุดก่อน (Fail-First Principle):
   1. วิชาที่ชั่วโมงยาวกว่าจัดก่อน (`b.hours - a.hours`)
   2. วิชาที่ต้องใช้ห้องแล็บเฉพาะ (`ComputerLab`, `MicroLab`, `Field`) จัดก่อนห้องบรรยายทั่วไป
@@ -364,9 +370,11 @@ Singly Linked List พร้อม Node:
 - **`validateMove` & `swapSubjects`**: สำหรับระบบ Manual UI Drag & Drop ตรวจสอบการชนล่วงหน้าและ Rollback ทันทีหากชน
 
 ### 5. `src/models/BST.js`
-- **Binary Search Tree**: โครงสร้างต้นไม้ค้นหาทวิภาคที่ใช้ `courseId` เป็น Key ในการจัดเรียง ช่วยให้ค้นหาวิชาได้ในเวลา $O(\log N)$
-- **Secondary Index (`scheduleByYear`)**: อาร์เรย์ที่เก็บการอ้างอิง (Reference) ไปยังออบเจกต์รายวิชาตามชั้นปี ช่วยให้การดึงตารางเรียนเฉพาะปีทำได้ในเวลา $O(1)$ ทันที
-- **`printTimetableByYear(year)`**: จัดรูปแบบและพิมพ์ตารางสอนที่จัดเสร็จแล้วออกทางหน้าจออย่างเป็นระเบียบ
+- **Binary Search Tree**: โครงสร้างต้นไม้ค้นหาทวิภาคที่ใช้ `courseId` เป็น Key ในการจัดเรียง ช่วยให้ค้นหาวิชาและทุก Section ได้ในเวลา $O(\log N)$
+- **Secondary Index 1 (`scheduleByYear`)**: อาร์เรย์ที่เก็บการอ้างอิง (Reference) ไปยังออบเจกต์รายวิชาตามชั้นปี (ปี 1–4) ช่วยให้การดึงตารางเรียนเฉพาะปีทำได้ในเวลา $O(1)$ ทันที
+- **Secondary Index 2 (`scheduleByTeacher`)**: Hash Map ที่จัดกลุ่มรายวิชาตาม `teacherId` ช่วยให้การดึงตารางสอนของอาจารย์แต่ละท่านทำได้ในเวลา $O(1)$ ทันที
+- **`printTimetableByYear(year)`**: จัดรูปแบบและพิมพ์ตารางเรียนแยกตามชั้นปีออกทางคอนโซลอย่างสวยงาม
+- **`printTimetableByTeacher(teacherId)`**: จัดรูปแบบและพิมพ์ตารางสอนแยกตามรายอาจารย์ออกทางคอนโซลอย่างสวยงาม
 
 ### 6. `src/server.js`
 - Express.js HTTP Server ให้บริการ REST API endpoints และโฮสต์ไฟล์หน้าเว็บ `public/`
@@ -381,7 +389,7 @@ Singly Linked List พร้อม Node:
 
 ## 🧪 การทดสอบระบบ (Unit Tests)
 
-โปรเจกต์มาพร้อมกับชุดการทดสอบครอบคลุมด้วย Jest จำนวน **73 การทดสอบ** ครอบคลุม 7 ชุดทดสอบ:
+โปรเจกต์มาพร้อมกับชุดการทดสอบครอบคลุมด้วย Jest จำนวน **83 การทดสอบ** ครอบคลุม 7 ชุดทดสอบ:
 
 ```bash
 npm test
@@ -389,18 +397,18 @@ npm test
 
 ผลลัพธ์การทดสอบ:
 ```text
-PASS tests/preassign.test.js
-PASS tests/export.test.js
 PASS tests/server.test.js
-PASS tests/scheduler.test.js
+PASS tests/export.test.js
+PASS tests/preassign.test.js
 PASS tests/bst.test.js
 PASS tests/models.test.js
+PASS tests/scheduler.test.js
 PASS tests/bitmask.test.js
 
 Test Suites: 7 passed, 7 total
-Tests:       73 passed, 73 total
+Tests:       83 passed, 83 total
 Snapshots:   0 total
-Time:        1.837 s
+Time:        1.74 s
 Ran all test suites.
 ```
 

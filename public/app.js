@@ -6,7 +6,11 @@
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 const TOTAL_SLOTS = 16;
 
+let viewMode = 'year'; // 'year' or 'teacher'
 let currentYear = 2;
+let currentTeacherId = '';
+let allTeachers = [];
+let selectedTeacherIds = new Set();
 let currentSchedule = [];
 let draggedCourseData = null;
 
@@ -27,6 +31,19 @@ const subjectsUploadStatus = document.getElementById('subjectsUploadStatus');
 const uploadTeachersBtn = document.getElementById('uploadTeachersBtn');
 const teachersFileInput = document.getElementById('teachersFileInput');
 const teachersUploadStatus = document.getElementById('teachersUploadStatus');
+
+// Teacher Filter Panel Elements
+const teacherCheckboxesContainer = document.getElementById('teacherCheckboxesContainer');
+const selectAllTeachersBtn = document.getElementById('selectAllTeachersBtn');
+const deselectAllTeachersBtn = document.getElementById('deselectAllTeachersBtn');
+const selectedTeachersBadge = document.getElementById('selectedTeachersBadge');
+
+// View Mode Toggle Elements
+const viewModeYearBtn = document.getElementById('viewModeYearBtn');
+const viewModeTeacherBtn = document.getElementById('viewModeTeacherBtn');
+const yearTabsContainer = document.getElementById('yearTabsContainer');
+const teacherSelectContainer = document.getElementById('teacherSelectContainer');
+const teacherSelectDropdown = document.getElementById('teacherSelectDropdown');
 
 const tabSubjectLock = document.getElementById('tabSubjectLock');
 const tabTeacherBlock = document.getElementById('tabTeacherBlock');
@@ -52,8 +69,9 @@ const tabButtons = document.querySelectorAll('.tab-btn');
 /**
  * Initializes application on page load.
  */
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   setupEventListeners();
+  await fetchTeachers();
   loadYearSchedule(currentYear);
 });
 
@@ -140,6 +158,198 @@ function setupEventListeners() {
   notificationClose.addEventListener('click', () => {
     notificationBanner.classList.add('hidden');
   });
+
+  // Teacher Filter 'Select All' & 'Deselect All' buttons
+  if (selectAllTeachersBtn) {
+    selectAllTeachersBtn.addEventListener('click', () => {
+      selectedTeacherIds = new Set(allTeachers.map((t) => t.id));
+      renderTeacherFilter();
+    });
+  }
+
+  if (deselectAllTeachersBtn) {
+    deselectAllTeachersBtn.addEventListener('click', () => {
+      selectedTeacherIds.clear();
+      renderTeacherFilter();
+    });
+  }
+
+  // View Mode Switcher buttons
+  if (viewModeYearBtn) {
+    viewModeYearBtn.addEventListener('click', () => switchViewMode('year'));
+  }
+
+  if (viewModeTeacherBtn) {
+    viewModeTeacherBtn.addEventListener('click', () => switchViewMode('teacher'));
+  }
+
+  // Teacher Select Dropdown in Teacher View Mode
+  if (teacherSelectDropdown) {
+    teacherSelectDropdown.addEventListener('change', (e) => {
+      currentTeacherId = e.target.value;
+      loadTeacherSchedule(currentTeacherId);
+    });
+  }
+}
+
+/**
+ * Fetches available teachers from GET /api/teachers and initializes filters.
+ */
+async function fetchTeachers() {
+  try {
+    const res = await fetch('/api/teachers');
+    const data = await res.json();
+    if (data.success && Array.isArray(data.teachers)) {
+      allTeachers = data.teachers;
+      selectedTeacherIds = new Set(allTeachers.map((t) => t.id));
+      renderTeacherFilter();
+      populateTeacherDropdown();
+      if (!currentTeacherId && allTeachers.length > 0) {
+        currentTeacherId = allTeachers[0].id;
+      }
+    }
+  } catch (err) {
+    console.error('Failed to fetch teachers:', err);
+  }
+}
+
+/**
+ * Renders teacher checkboxes in the teacher filter panel.
+ */
+function renderTeacherFilter() {
+  if (!teacherCheckboxesContainer) return;
+  teacherCheckboxesContainer.innerHTML = '';
+
+  allTeachers.forEach((teacher) => {
+    const label = document.createElement('label');
+    const isChecked = selectedTeacherIds.has(teacher.id);
+    label.className = `teacher-checkbox-label ${isChecked ? 'is-checked' : ''}`;
+
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.value = teacher.id;
+    cb.checked = isChecked;
+
+    cb.addEventListener('change', () => {
+      if (cb.checked) {
+        selectedTeacherIds.add(teacher.id);
+        label.classList.add('is-checked');
+      } else {
+        selectedTeacherIds.delete(teacher.id);
+        label.classList.remove('is-checked');
+      }
+      updateSelectedTeachersBadge();
+    });
+
+    const span = document.createElement('span');
+    span.textContent = `${teacher.name} (${teacher.id})`;
+
+    label.appendChild(cb);
+    label.appendChild(span);
+    teacherCheckboxesContainer.appendChild(label);
+  });
+
+  updateSelectedTeachersBadge();
+}
+
+/**
+ * Updates text badge indicating how many teachers are currently selected.
+ */
+function updateSelectedTeachersBadge() {
+  if (!selectedTeachersBadge) return;
+  if (selectedTeacherIds.size === allTeachers.length && allTeachers.length > 0) {
+    selectedTeachersBadge.textContent = 'All Teachers';
+  } else if (selectedTeacherIds.size === 0) {
+    selectedTeachersBadge.textContent = '0 Selected';
+  } else {
+    selectedTeachersBadge.textContent = `${selectedTeacherIds.size} of ${allTeachers.length} Selected`;
+  }
+}
+
+/**
+ * Populates options in the teacher select dropdown for Teacher View mode.
+ */
+function populateTeacherDropdown() {
+  if (!teacherSelectDropdown) return;
+  teacherSelectDropdown.innerHTML = '';
+  allTeachers.forEach((teacher) => {
+    const opt = document.createElement('option');
+    opt.value = teacher.id;
+    opt.textContent = `${teacher.name} (${teacher.id})`;
+    teacherSelectDropdown.appendChild(opt);
+  });
+  if (currentTeacherId) {
+    teacherSelectDropdown.value = currentTeacherId;
+  }
+}
+
+/**
+ * Switches between Year Level timetable view and Individual Teacher timetable view.
+ *
+ * @param {'year'|'teacher'} mode
+ */
+function switchViewMode(mode) {
+  viewMode = mode;
+  if (mode === 'year') {
+    if (viewModeYearBtn) viewModeYearBtn.classList.add('active');
+    if (viewModeTeacherBtn) viewModeTeacherBtn.classList.remove('active');
+    if (yearTabsContainer) yearTabsContainer.classList.remove('hidden');
+    if (teacherSelectContainer) teacherSelectContainer.classList.add('hidden');
+    loadYearSchedule(currentYear);
+  } else {
+    if (viewModeTeacherBtn) viewModeTeacherBtn.classList.add('active');
+    if (viewModeYearBtn) viewModeYearBtn.classList.remove('active');
+    if (yearTabsContainer) yearTabsContainer.classList.add('hidden');
+    if (teacherSelectContainer) teacherSelectContainer.classList.remove('hidden');
+
+    if (!currentTeacherId && allTeachers.length > 0) {
+      currentTeacherId = allTeachers[0].id;
+    }
+    if (teacherSelectDropdown && currentTeacherId) {
+      teacherSelectDropdown.value = currentTeacherId;
+    }
+    loadTeacherSchedule(currentTeacherId);
+  }
+}
+
+/**
+ * Fetches and displays schedule for a specific teacher via GET /api/schedule/teacher/:teacherId
+ *
+ * @param {string} teacherId
+ */
+async function loadTeacherSchedule(teacherId) {
+  if (!teacherId) return;
+  currentTeacherId = teacherId;
+  const teacher = allTeachers.find((t) => t.id === teacherId);
+  const teacherName = teacher ? teacher.name : teacherId;
+  currentYearTitle.textContent = `👨‍🏫 Teacher Timetable: ${teacherName} (${teacherId})`;
+  timetableGrid.innerHTML = '<div style="padding: 2rem; text-align: center; color: #64748b;">Loading teacher schedule...</div>';
+
+  try {
+    const res = await fetch(`/api/schedule/teacher/${encodeURIComponent(teacherId)}`);
+    const data = await res.json();
+
+    if (data.success) {
+      currentSchedule = data.subjects || [];
+      courseCountBadge.textContent = `${currentSchedule.length} Courses`;
+      renderTimetableGrid(currentSchedule);
+    } else {
+      showNotification('danger', data.error || 'Failed to load teacher timetable.');
+    }
+  } catch (err) {
+    showNotification('danger', `Network error: ${err.message}`);
+  }
+}
+
+/**
+ * Refreshes the currently active timetable view (Year level or Teacher).
+ */
+function refreshCurrentView() {
+  if (viewMode === 'year') {
+    loadYearSchedule(currentYear);
+  } else {
+    loadTeacherSchedule(currentTeacherId);
+  }
 }
 
 /**
@@ -162,13 +372,15 @@ function showNotification(type, message) {
 }
 
 /**
- * Formats time slots into readable 24h clock strings.
- * e.g., slot 0 -> "08:00", slot 4 -> "12:00"
+ * Formats time slots into readable 24h clock strings with half-hour granularity.
+ * e.g., slot 0 -> "08:00", slot 1 -> "08:30", slot 4 -> "10:00", slot 12 -> "14:00"
  */
 function formatTimeSlot(slotIndex) {
-  const baseHour = 8; // Slot 0 starts at 08:00
-  const hour = (baseHour + slotIndex) % 24;
-  return `${String(hour).padStart(2, '0')}:00`;
+  const baseMinutes = 8 * 60; // Slot 0 starts at 08:00
+  const totalMinutes = baseMinutes + Number(slotIndex) * 30;
+  const hour = Math.floor(totalMinutes / 60) % 24;
+  const minute = totalMinutes % 60;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
 /**
@@ -250,7 +462,16 @@ function renderTimetableGrid(subjects) {
 
   // 4. Position and Render Course Cards
   subjects.forEach((course) => {
-    if (course.assignedDay === null || course.assignedTime === null) return;
+    if (
+      course.assignedDay === null ||
+      course.assignedTime === null ||
+      course.assignedDay === undefined ||
+      course.assignedTime === undefined ||
+      course.assignedDay < 0 ||
+      course.assignedTime < 0
+    ) {
+      return;
+    }
 
     const targetCell = timetableGrid.querySelector(
       `.grid-slot-cell[data-day="${course.assignedDay}"][data-time="${course.assignedTime}"]`
@@ -281,6 +502,11 @@ function createCourseCard(course) {
   const hours = course.hours || 1;
   card.style.width = `calc(100% * ${hours} + (${hours} - 1) * 1px - 8px)`;
 
+  const secondaryTag =
+    viewMode === 'teacher'
+      ? `<span class="teacher-info">🎓 Year ${course.yearLevel}</span>`
+      : `<span class="teacher-info">👤 ${course.teacherId}</span>`;
+
   card.innerHTML = `
     <div class="card-top">
       <span class="course-id">${course.courseId}</span>
@@ -289,7 +515,8 @@ function createCourseCard(course) {
     <div class="course-name" title="${course.courseName}">${course.courseName}</div>
     <div class="card-bottom">
       <span class="room-info">📍 ${course.reqRoom || 'TBA'}</span>
-      <span class="teacher-info">👤 ${course.teacherId}</span>
+      <span class="time-info">⏰ ${formatTimeSlot(course.assignedTime)}-${formatTimeSlot(course.assignedTime + hours)}</span>
+      ${secondaryTag}
     </div>
   `;
 
@@ -374,7 +601,7 @@ async function handleDrop(e) {
         `Moved ${draggedCourseData.courseId} (Sec ${draggedCourseData.section}) to ${DAYS[targetDay]} at ${formatTimeSlot(targetTime)}.`
       );
       // Reload updated schedule
-      loadYearSchedule(currentYear);
+      refreshCurrentView();
     } else {
       // Collision detected -> Alert user and revert card
       const errorMsg = result.error || result.message || 'Collision detected!';
@@ -394,20 +621,33 @@ async function handleDrop(e) {
 }
 
 /**
- * Handles the Auto-Schedule button click.
+ * Handles the Auto-Schedule button click with teacher filter support.
  */
 async function handleAutoSchedule() {
   const originalText = autoScheduleBtn.innerHTML;
   autoScheduleBtn.disabled = true;
   autoScheduleBtn.innerHTML = '<span class="btn-icon">⏳</span> Scheduling...';
 
+  const selected = Array.from(selectedTeacherIds);
+  const payload = {};
+
+  if (selected.length > 0 && selected.length < allTeachers.length) {
+    payload.teacherIds = selected;
+  } else if (selected.length === allTeachers.length || selected.length === 0) {
+    payload.teacherIds = []; // Empty schedules all
+  }
+
   try {
-    const res = await fetch('/api/schedule/auto', { method: 'POST' });
+    const res = await fetch('/api/schedule/auto', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
     const data = await res.json();
 
     if (data.success) {
       showNotification('success', 'Automated schedule solved and BST indexed with zero collisions!');
-      loadYearSchedule(currentYear);
+      refreshCurrentView();
     } else {
       showNotification('danger', data.error || 'Auto-scheduling failed.');
     }
@@ -442,7 +682,10 @@ async function handleSearch() {
 
       data.sections.forEach((sec) => {
         const dayName = sec.assignedDay !== null ? DAYS[sec.assignedDay] : 'Unassigned';
-        const timeFormatted = sec.assignedTime !== null ? formatTimeSlot(sec.assignedTime) : 'N/A';
+        const timeFormatted =
+          sec.assignedTime !== null
+            ? `${formatTimeSlot(sec.assignedTime)} - ${formatTimeSlot(sec.assignedTime + sec.hours)}`
+            : 'N/A';
         const lockBadge = sec.isLocked ? '<span class="badge badge-compulsory">🔒 Locked</span>' : '<span class="badge badge-department">Auto</span>';
 
         html += `
@@ -476,6 +719,7 @@ async function handleSearch() {
  * @param {number} year
  */
 window.jumpToCourseYear = function (year) {
+  switchViewMode('year');
   const tab = document.querySelector(`.tab-btn[data-year="${year}"]`);
   if (tab) {
     tab.click();
@@ -517,7 +761,7 @@ async function handleLoadState() {
     const data = await res.json();
     if (data.success) {
       showNotification('success', `Schedule state loaded successfully (${data.totalSubjects} subjects).`);
-      loadYearSchedule(currentYear);
+      refreshCurrentView();
     } else {
       showNotification('danger', data.error || 'Failed to load schedule state.');
     }

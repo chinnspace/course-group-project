@@ -114,6 +114,75 @@ describe('Phase 3: Sorting and Preparation (MRV Heuristics)', () => {
     expect(courseIds).toContain('ENE310_sec1');
   });
 
+  test('prepareSubjects filters subjects by targetTeacherIds rule', () => {
+    const list = parseSubjectsCSV(subjectsPath);
+
+    // 1. Target only 'T_Wichai'
+    const wichaiOnly = prepareSubjects(list, ['T_Wichai']);
+    expect(wichaiOnly).toHaveLength(3); // ENE210 sec 1, sec 2, ENE310 sec 1
+    for (const sub of wichaiOnly) {
+      expect(sub.teacherId).toBe('T_Wichai');
+      expect(sub.isLocked).toBe(false);
+    }
+
+    // 2. Target only 'T_Sompong'
+    const sompongOnly = prepareSubjects(list, ['T_Sompong']);
+    expect(sompongOnly).toHaveLength(2); // ENE230 sec 1, sec 2 (ENE220 and ENE490 are locked compulsory)
+    for (const sub of sompongOnly) {
+      expect(sub.teacherId).toBe('T_Sompong');
+      expect(sub.isLocked).toBe(false);
+    }
+
+    // 3. Target non-existent teacher -> returns empty array
+    const none = prepareSubjects(list, ['T_NonExistent']);
+    expect(none).toHaveLength(0);
+
+    // 4. Empty targetTeacherIds -> returns all 5 unlocked subjects
+    const all = prepareSubjects(list, []);
+    expect(all).toHaveLength(5);
+  });
+
+  test('prepareSubjects skips already-assigned subjects from previous batch (assignedDay !== -1)', () => {
+    const list = new LinkedList();
+    const sUnassigned1 = new Subject({
+      courseId: 'SUB1',
+      teacherId: 'T_A',
+      hours: 3,
+      isLocked: false,
+      assignedDay: null,
+      assignedTime: null
+    });
+    const sAlreadyAssigned = new Subject({
+      courseId: 'SUB2',
+      teacherId: 'T_A',
+      hours: 3,
+      isLocked: false,
+      assignedDay: 1, // Already scheduled on Tuesday
+      assignedTime: 4
+    });
+    const sUnassigned2 = new Subject({
+      courseId: 'SUB3',
+      teacherId: 'T_B',
+      hours: 3,
+      isLocked: false,
+      assignedDay: -1, // Unassigned marker
+      assignedTime: -1
+    });
+
+    list.append(sUnassigned1);
+    list.append(sAlreadyAssigned);
+    list.append(sUnassigned2);
+
+    const remaining = prepareSubjects(list);
+
+    // sAlreadyAssigned must be filtered out because assignedDay !== -1 and !== null
+    expect(remaining).toHaveLength(2);
+    const remainingIds = remaining.map((s) => s.courseId);
+    expect(remainingIds).toContain('SUB1');
+    expect(remainingIds).toContain('SUB3');
+    expect(remainingIds).not.toContain('SUB2');
+  });
+
   test('MRV sorting prioritizes subjects with longer hours', () => {
     const list = new LinkedList();
     const sShort = new Subject({ courseId: 'SHORT', hours: 2, isLocked: false });

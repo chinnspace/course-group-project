@@ -1,7 +1,15 @@
 import url from 'url';
 import { Subject } from './models/Subject.js';
 import { LinkedList, Node } from './models/LinkedList.js';
-import { BST, BSTNode, printTimetableByYear, setActiveBST } from './models/BST.js';
+import {
+  BST,
+  BSTNode,
+  printTimetableByYear,
+  printTimetableByTeacher,
+  scheduleByYear,
+  scheduleByTeacher,
+  setActiveBST
+} from './models/BST.js';
 import { parseSubjectsCSV, parseTeachersCSV, parseCSVText } from './core/csvParser.js';
 import {
   SLOTS_PER_DAY,
@@ -40,6 +48,9 @@ export {
   BST,
   BSTNode,
   printTimetableByYear,
+  printTimetableByTeacher,
+  scheduleByYear,
+  scheduleByTeacher,
   setActiveBST,
   parseSubjectsCSV,
   parseTeachersCSV,
@@ -133,6 +144,14 @@ if (process.argv[1] && import.meta.url === url.pathToFileURL(process.argv[1]).hr
     console.log('======================================================================');
     for (let year = 1; year <= 4; year++) {
       result.bst.printTimetableByYear(year);
+      console.log('');
+    }
+
+    console.log('\n======================================================================');
+    console.log('👨‍🏫 ผลลัพธ์ตารางสอนรายอาจารย์ผู้สอน (Teacher Timetable Output)');
+    console.log('======================================================================');
+    for (const teacherId of Object.keys(result.bst.scheduleByTeacher).sort()) {
+      result.bst.printTimetableByTeacher(teacherId);
       console.log('');
     }
   }

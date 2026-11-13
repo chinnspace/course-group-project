@@ -32,18 +32,22 @@ export class BSTNode {
 
 /**
  * Binary Search Tree for indexing and searching subjects by courseId in O(log n),
- * equipped with a Secondary Index `scheduleByYear` for O(1) year-level timetable lookups.
+ * equipped with two Secondary Indexes:
+ * - `scheduleByYear`: Array indexed by yearLevel for O(1) year-level timetable lookups.
+ * - `scheduleByTeacher`: Hash map indexed by teacherId for O(1) teacher timetable lookups.
  */
 export class BST {
   constructor() {
     this.root = null;
     this.size = 0;
-    // Secondary Index: scheduleByYear[yearLevel] stores arrays of Subject references for O(1) access
+    // Secondary Index 1: scheduleByYear[yearLevel] stores arrays of Subject references for O(1) access
     this.scheduleByYear = new Array(5).fill(null).map(() => []);
+    // Secondary Index 2: scheduleByTeacher[teacherId] stores arrays of Subject references for O(1) access
+    this.scheduleByTeacher = {};
   }
 
   /**
-   * Inserts a Subject into the BST keyed by courseId, and updates the secondary index scheduleByYear.
+   * Inserts a Subject into the BST keyed by courseId, and updates both secondary indexes.
    *
    * @param {import('./Subject.js').Subject} subject
    * @returns {BST} this instance for chaining
@@ -55,10 +59,19 @@ export class BST {
     this.root = this._insertNode(this.root, key, subject);
     this.size++;
 
-    // Update Secondary Index in O(1) time
+    // Update Secondary Index 1 (scheduleByYear) in O(1) time
     const year = subject.yearLevel;
     if (year !== undefined && year !== null && year >= 0 && year < this.scheduleByYear.length) {
       this.scheduleByYear[year].push(subject);
+    }
+
+    // Update Secondary Index 2 (scheduleByTeacher) in O(1) time
+    const teacherId = subject.teacherId;
+    if (teacherId) {
+      if (!this.scheduleByTeacher[teacherId]) {
+        this.scheduleByTeacher[teacherId] = [];
+      }
+      this.scheduleByTeacher[teacherId].push(subject);
     }
 
     return this;
@@ -185,17 +198,57 @@ export class BST {
   }
 
   /**
+   * Retrieves all scheduled subjects for a given teacher in O(1) time using the secondary index.
+   *
+   * @param {string} teacherId
+   * @returns {import('./Subject.js').Subject[]}
+   */
+  getScheduleByTeacher(teacherId) {
+    if (!teacherId) return [];
+    return this.scheduleByTeacher[teacherId] || [];
+  }
+
+  /**
    * Formats and prints the timetable for a given year level to the console.
    *
    * @param {number} year - The student year level (1-4)
    * @returns {string} The formatted timetable string
    */
   printTimetableByYear(year) {
-    return printTimetableByYear(year, this.scheduleByYear);
+    return printTimetableByYear(year, this);
+  }
+
+  /**
+   * Formats and prints the timetable for a given teacher to the console.
+   *
+   * @param {string} teacherId - The teacher ID (e.g. 'T_Wichai')
+   * @returns {string} The formatted timetable string
+   */
+  printTimetableByTeacher(teacherId) {
+    return printTimetableByTeacher(teacherId, this);
   }
 }
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+
+// Module-level secondary index references for direct access
+export let scheduleByYear = new Array(5).fill(null).map(() => []);
+export let scheduleByTeacher = {};
+
+// Global reference tracker for convenience
+let globalLastBST = null;
+
+/**
+ * Sets the default active BST instance for standalone function calls.
+ * @param {BST} bst
+ */
+export function setActiveBST(bst) {
+  globalLastBST = bst;
+  if (bst) {
+    scheduleByYear = bst.scheduleByYear;
+    scheduleByTeacher = bst.scheduleByTeacher;
+  }
+}
 
 /**
  * Standalone function to fetch data from `scheduleByYear` and print a formatted schedule to the console.
@@ -213,6 +266,8 @@ export function printTimetableByYear(year, scheduleDataSource) {
     subjects = scheduleDataSource[year] || [];
   } else if (globalLastBST) {
     subjects = globalLastBST.getScheduleByYear(year);
+  } else if (scheduleByYear && Array.isArray(scheduleByYear)) {
+    subjects = scheduleByYear[year] || [];
   }
 
   // Sort subjects by assigned day and assigned time
@@ -246,8 +301,10 @@ export function printTimetableByYear(year, scheduleDataSource) {
       for (const sub of byDay[day]) {
         const start = sub.assignedTime ?? 0;
         const end = start + sub.hours;
-        const startFormatted = String(start).padStart(2, '0') + ':00';
-        const endFormatted = String(end).padStart(2, '0') + ':00';
+        const startMinutes = 8 * 60 + start * 30;
+        const endMinutes = 8 * 60 + end * 30;
+        const startFormatted = `${String(Math.floor(startMinutes / 60) % 24).padStart(2, '0')}:${String(startMinutes % 60).padStart(2, '0')}`;
+        const endFormatted = `${String(Math.floor(endMinutes / 60) % 24).padStart(2, '0')}:${String(endMinutes % 60).padStart(2, '0')}`;
         const lockBadge = sub.isLocked ? ' [LOCKED]' : '';
 
         lines.push(
@@ -266,15 +323,77 @@ export function printTimetableByYear(year, scheduleDataSource) {
   return output;
 }
 
-// Global reference tracker for convenience
-let globalLastBST = null;
-
 /**
- * Sets the default active BST instance for standalone function calls.
- * @param {BST} bst
+ * Standalone function to fetch data from `scheduleByTeacher` and print a formatted schedule to the console.
+ *
+ * @param {string} teacherId - Teacher ID (e.g. 'T_Wichai')
+ * @param {Object<string, Array<import('./Subject.js').Subject>>|BST} [scheduleDataSource] - Map of subjects by teacher, or BST instance
+ * @returns {string} Formatted timetable output
  */
-export function setActiveBST(bst) {
-  globalLastBST = bst;
+export function printTimetableByTeacher(teacherId, scheduleDataSource) {
+  let subjects = [];
+
+  if (scheduleDataSource instanceof BST) {
+    subjects = scheduleDataSource.getScheduleByTeacher(teacherId);
+  } else if (scheduleDataSource && typeof scheduleDataSource === 'object' && !Array.isArray(scheduleDataSource)) {
+    subjects = scheduleDataSource[teacherId] || [];
+  } else if (globalLastBST) {
+    subjects = globalLastBST.getScheduleByTeacher(teacherId);
+  } else if (scheduleByTeacher) {
+    subjects = scheduleByTeacher[teacherId] || [];
+  }
+
+  // Sort subjects by assigned day and assigned time
+  const sorted = [...subjects].sort((a, b) => {
+    const dayDiff = (a.assignedDay ?? 0) - (b.assignedDay ?? 0);
+    if (dayDiff !== 0) return dayDiff;
+    return (a.assignedTime ?? 0) - (b.assignedTime ?? 0);
+  });
+
+  const lines = [];
+  lines.push(`======================================================================`);
+  lines.push(`👨‍🏫 Timetable Schedule for Teacher: ${teacherId}`);
+  lines.push(`======================================================================`);
+
+  if (sorted.length === 0) {
+    lines.push(`No subjects scheduled for Teacher ${teacherId}.`);
+  } else {
+    // Group by assigned day
+    const byDay = {};
+    for (const sub of sorted) {
+      const d = sub.assignedDay ?? -1;
+      if (!byDay[d]) byDay[d] = [];
+      byDay[d].push(sub);
+    }
+
+    for (const dayStr of Object.keys(byDay)) {
+      const day = Number(dayStr);
+      const dayName = day >= 0 && day < DAY_NAMES.length ? DAY_NAMES[day] : `Day ${day}`;
+      lines.push(`\n[${dayName}] (Day ${day}):`);
+
+      for (const sub of byDay[day]) {
+        const start = sub.assignedTime ?? 0;
+        const end = start + sub.hours;
+        const startMinutes = 8 * 60 + start * 30;
+        const endMinutes = 8 * 60 + end * 30;
+        const startFormatted = `${String(Math.floor(startMinutes / 60) % 24).padStart(2, '0')}:${String(startMinutes % 60).padStart(2, '0')}`;
+        const endFormatted = `${String(Math.floor(endMinutes / 60) % 24).padStart(2, '0')}:${String(endMinutes % 60).padStart(2, '0')}`;
+        const lockBadge = sub.isLocked ? ' [LOCKED]' : '';
+
+        lines.push(
+          `  • ${startFormatted} - ${endFormatted} | ${sub.courseId} (Sec ${sub.section}) - ${sub.courseName}${lockBadge}`
+        );
+        lines.push(
+          `    Room: ${sub.reqRoom || 'TBA'} | Year: ${sub.yearLevel} | Type: ${sub.courseType}`
+        );
+      }
+    }
+  }
+
+  lines.push(`======================================================================`);
+  const output = lines.join('\n');
+  console.log(output);
+  return output;
 }
 
 export default BST;

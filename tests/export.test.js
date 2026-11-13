@@ -119,11 +119,11 @@ describe('Phase 8: State Persistence and File Exporting', () => {
     expect(lines.length).toBe(3); // Header + 2 rows
     expect(lines[0]).toContain('CourseID,CourseName,TeacherID,Section,Hours,YearLevel');
 
-    // Row 1 (ENE210 on Monday at slot 8 -> 16:00)
+    // Row 1 (ENE210 on Monday at slot 8 -> 12:00)
     expect(lines[1]).toContain('ENE210');
     expect(lines[1]).toContain('Discrete Mathematics');
     expect(lines[1]).toContain('Monday');
-    expect(lines[1]).toContain('16:00');
+    expect(lines[1]).toContain('12:00');
 
     // Row 2 (ENE220 on Wednesday at slot 0 -> 08:00)
     expect(lines[2]).toContain('ENE220');

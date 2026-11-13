@@ -4,7 +4,7 @@ import path from 'path';
 import url from 'url';
 import { fileURLToPath } from 'url';
 import { Subject } from './models/Subject.js';
-import { BST } from './models/BST.js';
+import { BST, setActiveBST } from './models/BST.js';
 import { parseSubjectsCSV, parseTeachersCSV } from './core/csvParser.js';
 import {
   resetTimetables,
@@ -109,94 +109,120 @@ function resolveTeacherPath(customPath) {
 
 /**
  * Executes the complete scheduling pipeline:
- * 1. Resets bitmasks
+ * 1. Resets bitmasks (unless preserving existing schedule from previous batch)
  * 2. Parses teachers CSV and pre-blocks teacher unavailabilities
  * 3. Pre-blocks any custom registered teacher blocks
  * 4. Parses subjects CSV into Singly Linked List
  * 5. Applies custom registered subject locks onto active subjects
- * 6. Pre-assigns locked subjects and sorts remaining by MRV
+ * 6. Pre-assigns locked subjects and sorts remaining by MRV (optionally filtered by teacherIds)
  * 7. Solves with recursive backtracking
- * 8. Indexes all subjects into BST and Secondary Index
+ * 8. Indexes all subjects into BST and Secondary Indexes
  *
- * @param {string} [subjectsCsvPath]
- * @param {string} [teachersCsvPath]
+ * @param {string|Object} [arg1] - subjectsCsvPath OR options object { subjectsCsvPath, teachersCsvPath, teacherIds, preserveExisting, reset }
+ * @param {string} [arg2] - teachersCsvPath
+ * @param {Object} [arg3] - options object { teacherIds, preserveExisting, reset }
  * @returns {boolean} Success status
  */
-export function executeAutoSchedule(
-  subjectsCsvPath = null,
-  teachersCsvPath = null
-) {
-  resetTimetables();
+export function executeAutoSchedule(arg1 = null, arg2 = null, arg3 = {}) {
+  let subjectsCsvPath = null;
+  let teachersCsvPath = null;
+  let teacherIds = [];
+  let preserveExisting = false;
+  let reset = false;
+
+  if (arg1 && typeof arg1 === 'object' && !Array.isArray(arg1)) {
+    subjectsCsvPath = arg1.subjectsCsvPath || null;
+    teachersCsvPath = arg1.teachersCsvPath || null;
+    teacherIds = arg1.teacherIds || [];
+    preserveExisting = arg1.preserveExisting ?? false;
+    reset = arg1.reset ?? false;
+  } else {
+    subjectsCsvPath = arg1;
+    teachersCsvPath = arg2;
+    if (arg3 && typeof arg3 === 'object') {
+      teacherIds = arg3.teacherIds || [];
+      preserveExisting = arg3.preserveExisting ?? false;
+      reset = arg3.reset ?? false;
+    }
+  }
 
   const finalTeachersPath = resolveTeacherPath(teachersCsvPath || currentTeachersCsvPath);
   const finalSubjectsPath = resolveSubjectPath(subjectsCsvPath || currentSubjectsCsvPath);
 
-  // 1. Pre-block teacher unavailabilities from CSV
-  const teachers = parseTeachersCSV(finalTeachersPath);
-  preBlockTeacherUnavailability(teachers);
+  // If NOT preserving existing schedule (or reset requested, or activeSubjectsList not initialized)
+  if (!preserveExisting || reset || !activeSubjectsList) {
+    resetTimetables();
 
-  // 2. Pre-block custom teacher blocks
-  for (const block of pendingTeacherBlocks) {
-    const mask = createSlotMask(block.day, block.startTime, block.hours);
-    teacherTimetable[block.teacherId] = (teacherTimetable[block.teacherId] || 0n) | mask;
-  }
+    // 1. Pre-block teacher unavailabilities from CSV
+    const teachers = parseTeachersCSV(finalTeachersPath);
+    preBlockTeacherUnavailability(teachers);
 
-  // 3. Parse subjects CSV into Singly Linked List
-  activeSubjectsList = parseSubjectsCSV(finalSubjectsPath);
+    // 2. Pre-block custom teacher blocks
+    for (const block of pendingTeacherBlocks) {
+      const mask = createSlotMask(block.day, block.startTime, block.hours);
+      teacherTimetable[block.teacherId] = (teacherTimetable[block.teacherId] || 0n) | mask;
+    }
 
-  // 4. Apply custom registered subject locks
-  for (const lock of pendingSubjectLocks) {
-    let matched = false;
-    for (const subject of activeSubjectsList) {
-      const matchCourse = subject.courseId.toUpperCase() === lock.courseId.toUpperCase();
-      const matchSec = lock.section === undefined || Number(subject.section) === Number(lock.section);
-      if (matchCourse && matchSec) {
-        subject.isLocked = true;
-        subject.reqDay = Number(lock.day);
-        subject.reqStartTime = Number(lock.startTime);
-        subject.assignedDay = Number(lock.day);
-        subject.assignedTime = Number(lock.startTime);
-        if (lock.room) subject.reqRoom = lock.room;
-        if (lock.teacherId) subject.teacherId = lock.teacherId;
-        matched = true;
+    // 3. Parse subjects CSV into Singly Linked List
+    activeSubjectsList = parseSubjectsCSV(finalSubjectsPath);
+
+    // 4. Apply custom registered subject locks
+    for (const lock of pendingSubjectLocks) {
+      let matched = false;
+      for (const subject of activeSubjectsList) {
+        const matchCourse = subject.courseId.toUpperCase() === lock.courseId.toUpperCase();
+        const matchSec = lock.section === undefined || Number(subject.section) === Number(lock.section);
+        if (matchCourse && matchSec) {
+          subject.isLocked = true;
+          subject.reqDay = Number(lock.day);
+          subject.reqStartTime = Number(lock.startTime);
+          subject.assignedDay = Number(lock.day);
+          subject.assignedTime = Number(lock.startTime);
+          if (lock.room) subject.reqRoom = lock.room;
+          if (lock.teacherId) subject.teacherId = lock.teacherId;
+          matched = true;
+        }
+      }
+
+      // If subject was not in the CSV, add as a new locked Subject
+      if (!matched) {
+        const newSub = new Subject({
+          courseId: lock.courseId,
+          courseName: lock.courseName || lock.courseId,
+          teacherId: lock.teacherId || 'T_Default',
+          section: lock.section || 1,
+          hours: lock.hours || 3,
+          yearLevel: lock.yearLevel || 1,
+          courseType: 'Compulsory',
+          isLocked: true,
+          reqDay: Number(lock.day),
+          reqStartTime: Number(lock.startTime),
+          reqRoom: lock.room || 'N18_Room1'
+        });
+        newSub.assignedDay = Number(lock.day);
+        newSub.assignedTime = Number(lock.startTime);
+        activeSubjectsList.append(newSub);
       }
     }
+  }
 
-    // If subject was not in the CSV, add as a new locked Subject
-    if (!matched) {
-      const newSub = new Subject({
-        courseId: lock.courseId,
-        courseName: lock.courseName || lock.courseId,
-        teacherId: lock.teacherId || 'T_Default',
-        section: lock.section || 1,
-        hours: lock.hours || 3,
-        yearLevel: lock.yearLevel || 1,
-        courseType: 'Compulsory',
-        isLocked: true,
-        reqDay: Number(lock.day),
-        reqStartTime: Number(lock.startTime),
-        reqRoom: lock.room || 'N18_Room1'
-      });
-      newSub.assignedDay = Number(lock.day);
-      newSub.assignedTime = Number(lock.startTime);
-      activeSubjectsList.append(newSub);
+  // 5. Pre-assign locked subjects and sort remaining by MRV (filtered by teacherIds if provided)
+  const remaining = prepareSubjects(activeSubjectsList, teacherIds);
+
+  // 6. Solves with recursive backtracking if there are remaining subjects
+  if (remaining.length > 0) {
+    const solved = solveSchedule(remaining);
+    if (!solved) {
+      return false;
     }
   }
 
-  // 5. Pre-assign locked subjects and sort remaining by MRV
-  const remaining = prepareSubjects(activeSubjectsList);
-
-  // 6. Solves with recursive backtracking
-  const solved = solveSchedule(remaining);
-  if (!solved) {
-    return false;
-  }
-
-  // 7. Index all subjects into BST
+  // 7. Index all subjects into BST and Secondary Indexes
   activeBST = new BST();
   for (const subject of activeSubjectsList) {
     activeBST.insert(subject);
   }
+  setActiveBST(activeBST);
 
   return true;
 }
@@ -210,11 +236,24 @@ try {
 
 /**
  * POST /api/schedule/auto
- * Runs CSV parsing, teacher pre-blocking, MRV sorting, Backtracking, and BST indexing.
+ * Accepts JSON body { teacherIds?: string[], reset?: boolean, preserveExisting?: boolean }.
+ * Filters subjects by the selected teachers (or schedules all if empty), runs Backtracking
+ * while preserving existing bitmasks from previous runs, updates BST/indexes, and returns scheduled data.
  */
 app.post('/api/schedule/auto', (req, res) => {
   try {
-    const success = executeAutoSchedule();
+    const { teacherIds = [], reset = false, preserveExisting } = req.body || {};
+
+    const shouldPreserve = reset
+      ? false
+      : (preserveExisting ?? (Array.isArray(teacherIds) && teacherIds.length > 0));
+
+    const success = executeAutoSchedule({
+      teacherIds,
+      preserveExisting: shouldPreserve,
+      reset: Boolean(reset)
+    });
+
     if (!success) {
       return res.status(409).json({
         success: false,
@@ -222,10 +261,33 @@ app.post('/api/schedule/auto', (req, res) => {
       });
     }
 
+    const scheduledSubjects = [];
+    if (activeSubjectsList) {
+      for (const s of activeSubjectsList) {
+        if (s.assignedDay !== -1 && s.assignedDay !== null && s.assignedDay !== undefined) {
+          scheduledSubjects.push({
+            courseId: s.courseId,
+            courseName: s.courseName,
+            teacherId: s.teacherId,
+            section: s.section,
+            hours: s.hours,
+            yearLevel: s.yearLevel,
+            courseType: s.courseType,
+            isLocked: s.isLocked,
+            reqRoom: s.reqRoom,
+            assignedDay: s.assignedDay,
+            assignedTime: s.assignedTime
+          });
+        }
+      }
+    }
+
     return res.json({
       success: true,
       message: 'Automated timetable scheduling completed successfully.',
-      totalSubjects: activeSubjectsList ? activeSubjectsList.size : 0
+      totalSubjects: activeSubjectsList ? activeSubjectsList.size : 0,
+      scheduledCount: scheduledSubjects.length,
+      subjects: scheduledSubjects
     });
   } catch (error) {
     return res.status(500).json({
@@ -272,6 +334,117 @@ app.get('/api/schedule/year/:year', (req, res) => {
         assignedDay: s.assignedDay,
         assignedTime: s.assignedTime
       }))
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+/**
+ * GET /api/schedule/teacher/:teacherId
+ * Returns the scheduled subjects for a specific teacher from scheduleByTeacher secondary index.
+ */
+app.get('/api/schedule/teacher/:teacherId', (req, res) => {
+  try {
+    const { teacherId } = req.params;
+    if (!teacherId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Teacher ID parameter is required.'
+      });
+    }
+
+    if (!activeBST) {
+      executeAutoSchedule();
+    }
+
+    const subjects = activeBST ? activeBST.getScheduleByTeacher(teacherId) : [];
+
+    return res.json({
+      success: true,
+      teacherId,
+      count: subjects.length,
+      subjects: subjects.map((s) => ({
+        courseId: s.courseId,
+        courseName: s.courseName,
+        teacherId: s.teacherId,
+        section: s.section,
+        hours: s.hours,
+        yearLevel: s.yearLevel,
+        courseType: s.courseType,
+        isLocked: s.isLocked,
+        reqRoom: s.reqRoom,
+        assignedDay: s.assignedDay,
+        assignedTime: s.assignedTime
+      }))
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+/**
+ * GET /api/teachers
+ * Returns unique teachers available from the teacher database and subjects database.
+ */
+app.get('/api/teachers', (req, res) => {
+  try {
+    const finalTeachersPath = resolveTeacherPath(currentTeachersCsvPath);
+    let teachersList = [];
+    if (fs.existsSync(finalTeachersPath)) {
+      teachersList = parseTeachersCSV(finalTeachersPath);
+    }
+
+    const teacherMap = new Map();
+    for (const t of teachersList) {
+      if (!teacherMap.has(t.teacherId)) {
+        teacherMap.set(t.teacherId, {
+          id: t.teacherId,
+          name: t.teacherName || t.teacherId,
+          unavailableSlotsCount: 0
+        });
+      }
+      teacherMap.get(t.teacherId).unavailableSlotsCount++;
+    }
+
+    if (activeSubjectsList) {
+      for (const s of activeSubjectsList) {
+        if (s.teacherId && !teacherMap.has(s.teacherId)) {
+          teacherMap.set(s.teacherId, {
+            id: s.teacherId,
+            name: s.teacherId,
+            unavailableSlotsCount: 0
+          });
+        }
+      }
+    } else {
+      const finalSubjectsPath = resolveSubjectPath(currentSubjectsCsvPath);
+      if (fs.existsSync(finalSubjectsPath)) {
+        const subs = parseSubjectsCSV(finalSubjectsPath);
+        for (const s of subs) {
+          if (s.teacherId && !teacherMap.has(s.teacherId)) {
+            teacherMap.set(s.teacherId, {
+              id: s.teacherId,
+              name: s.teacherId,
+              unavailableSlotsCount: 0
+            });
+          }
+        }
+      }
+    }
+
+    const teachers = Array.from(teacherMap.values()).sort((a, b) => a.id.localeCompare(b.id));
+
+    return res.json({
+      success: true,
+      count: teachers.length,
+      teachers
     });
   } catch (error) {
     return res.status(500).json({
@@ -476,6 +649,7 @@ app.post('/api/schedule/load', (req, res) => {
 
     activeBST = result.bst;
     activeSubjectsList = result.subjectsList;
+    setActiveBST(activeBST);
 
     return res.json({
       success: true,

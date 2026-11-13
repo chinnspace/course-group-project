@@ -123,14 +123,34 @@ export function quickSort(arr, comparator = compareMRV) {
 
 /**
  * Phase 3: Traverses the linked list, immediately assigns locked subjects into
- * bitmasks, records assignedDay/assignedTime, and collects + sorts remaining
+ * bitmasks, records assignedDay/assignedTime, filters out locked or already-assigned
+ * subjects, optionally filters by target teacher IDs, and sorts remaining
  * unassigned subjects using MRV heuristics.
  *
  * @param {import('../models/LinkedList.js').LinkedList} linkedList
+ * @param {Array<string>|Function} [targetTeacherIds=[]] - Target teacher IDs to filter by (or custom comparator)
  * @param {Function} [comparator=compareMRV] - Custom comparator or default MRV comparator
  * @returns {Array<import('../models/Subject.js').Subject>} Sorted array of remaining unassigned subjects
  */
-export function prepareSubjects(linkedList, comparator = compareMRV) {
+export function prepareSubjects(
+  linkedList,
+  targetTeacherIds = [],
+  comparator = compareMRV
+) {
+  let teacherFilter = targetTeacherIds;
+  let comp = comparator;
+
+  // Backward compatibility: If second argument is a function, treat as comparator
+  if (typeof targetTeacherIds === 'function') {
+    comp = targetTeacherIds;
+    teacherFilter = [];
+  }
+
+  const teacherSet =
+    Array.isArray(teacherFilter) && teacherFilter.length > 0
+      ? new Set(teacherFilter.map((t) => String(t).toUpperCase()))
+      : null;
+
   const lockedSubjects = [];
   const remainingSubjects = [];
 
@@ -140,21 +160,44 @@ export function prepareSubjects(linkedList, comparator = compareMRV) {
     const subject = current.data;
 
     // If isLocked === true (Compulsory subjects with fixed times)
-    if (subject.isLocked && subject.reqDay !== -1 && subject.reqStartTime !== -1) {
-      const slotMask = createSlotMask(subject.reqDay, subject.reqStartTime, subject.hours);
-      assignSlot(subject, slotMask);
-      subject.assignedDay = subject.reqDay;
-      subject.assignedTime = subject.reqStartTime;
-      lockedSubjects.push(subject);
-    } else {
-      remainingSubjects.push(subject);
+    if (subject.isLocked) {
+      if (subject.reqDay !== -1 && subject.reqStartTime !== -1) {
+        const slotMask = createSlotMask(subject.reqDay, subject.reqStartTime, subject.hours);
+        assignSlot(subject, slotMask);
+        subject.assignedDay = subject.reqDay;
+        subject.assignedTime = subject.reqStartTime;
+        lockedSubjects.push(subject);
+      }
+      current = current.next;
+      continue;
     }
 
+    // Filter out already scheduled subjects from previous batches (assignedDay !== -1 && !== null)
+    const isAlreadyAssigned =
+      subject.assignedDay !== -1 &&
+      subject.assignedDay !== null &&
+      subject.assignedDay !== undefined;
+
+    if (isAlreadyAssigned) {
+      current = current.next;
+      continue;
+    }
+
+    // Teacher Filter Rule: If targetTeacherIds is provided and non-empty, keep ONLY matching teachers
+    if (teacherSet !== null) {
+      const subjectTeacherId = String(subject.teacherId || '').toUpperCase();
+      if (!teacherSet.has(subjectTeacherId)) {
+        current = current.next;
+        continue;
+      }
+    }
+
+    remainingSubjects.push(subject);
     current = current.next;
   }
 
   // 2. Sort remaining subjects using MRV heuristics
-  const sortedRemaining = quickSort(remainingSubjects, comparator);
+  const sortedRemaining = quickSort(remainingSubjects, comp);
 
   // Attach metadata so callers can access locked subjects if desired
   sortedRemaining.lockedSubjects = lockedSubjects;
@@ -306,8 +349,10 @@ export function validateMove(subject, newDay, newStartTime, newRoom, options = {
   const hasPreviousSlot =
     oldDay !== null &&
     oldDay !== undefined &&
+    oldDay >= 0 &&
     oldStartTime !== null &&
-    oldStartTime !== undefined;
+    oldStartTime !== undefined &&
+    oldStartTime >= 0;
   let oldSlotMask = null;
 
   // 1. Remove subject's current slot from bitmasks (so it does not collide with itself)
@@ -378,7 +423,16 @@ export function swapSubjects(subjectA, subjectB, options = {}) {
   const timeB = subjectB.assignedTime;
   const roomB = subjectB.reqRoom;
 
-  if (dayA === null || timeA === null || dayB === null || timeB === null) {
+  if (
+    dayA === null ||
+    timeA === null ||
+    dayB === null ||
+    timeB === null ||
+    dayA < 0 ||
+    timeA < 0 ||
+    dayB < 0 ||
+    timeB < 0
+  ) {
     return { valid: false, success: false, error: 'Unassigned Subject' };
   }
 

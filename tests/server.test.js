@@ -63,6 +63,53 @@ describe('Phase 7: Web Server and REST API Endpoints', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.totalSubjects).toBe(11);
+    expect(Array.isArray(res.body.subjects)).toBe(true);
+  });
+
+  test('POST /api/schedule/auto with teacherIds filters subjects and schedules incrementally', async () => {
+    // 1. First run with reset=true and teacherIds=['T_Wichai']
+    const res1 = await request('POST', '/api/schedule/auto', {
+      reset: true,
+      teacherIds: ['T_Wichai']
+    });
+
+    expect(res1.status).toBe(200);
+    expect(res1.body.success).toBe(true);
+    // T_Wichai courses should be scheduled, while T_Sompong's unassigned courses wait
+    const wichaiSubs = res1.body.subjects.filter((s) => s.teacherId === 'T_Wichai');
+    expect(wichaiSubs.length).toBe(3); // ENE210 Sec 1 & 2, ENE310 Sec 1
+
+    // 2. Second batch schedules T_Sompong while preserving T_Wichai's bitmask allocations
+    const res2 = await request('POST', '/api/schedule/auto', {
+      teacherIds: ['T_Sompong'],
+      preserveExisting: true
+    });
+
+    expect(res2.status).toBe(200);
+    expect(res2.body.success).toBe(true);
+    const sompongSubs = res2.body.subjects.filter((s) => s.teacherId === 'T_Sompong');
+    expect(sompongSubs.length).toBe(4); // ENE220 (locked), ENE230 (2), ENE490 (locked)
+
+    // All T_Wichai subjects must still be scheduled at identical slots
+    const wichaiSubsAfter = res2.body.subjects.filter((s) => s.teacherId === 'T_Wichai');
+    expect(wichaiSubsAfter.length).toBe(3);
+    for (let i = 0; i < 3; i++) {
+      expect(wichaiSubsAfter[i].assignedDay).toBe(wichaiSubs[i].assignedDay);
+      expect(wichaiSubsAfter[i].assignedTime).toBe(wichaiSubs[i].assignedTime);
+    }
+  });
+
+  test('GET /api/teachers returns unique teachers with their metadata', async () => {
+    const res = await request('GET', '/api/teachers');
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(Array.isArray(res.body.teachers)).toBe(true);
+    expect(res.body.count).toBeGreaterThanOrEqual(3);
+    const teacherIds = res.body.teachers.map((t) => t.id);
+    expect(teacherIds).toContain('T_Wichai');
+    expect(teacherIds).toContain('T_Sompong');
+    expect(teacherIds).toContain('T_Mana');
   });
 
   test('GET /api/schedule/year/:year returns scheduled subjects for the requested year', async () => {
@@ -91,6 +138,29 @@ describe('Phase 7: Web Server and REST API Endpoints', () => {
     expect(res.status).toBe(400);
     expect(res.body.success).toBe(false);
     expect(res.body.error).toContain('Invalid year level');
+  });
+
+  test('GET /api/schedule/teacher/:teacherId returns scheduled subjects for the requested teacher', async () => {
+    const res = await request('GET', '/api/schedule/teacher/T_Wichai');
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.teacherId).toBe('T_Wichai');
+    expect(Array.isArray(res.body.subjects)).toBe(true);
+    expect(res.body.count).toBe(3); // ENE210 (2 secs) + ENE310 (1 sec)
+    const courseIds = res.body.subjects.map((s) => s.courseId);
+    expect(courseIds).toContain('ENE210');
+    expect(courseIds).toContain('ENE310');
+  });
+
+  test('GET /api/schedule/teacher/:teacherId handles teacher with no scheduled subjects gracefully', async () => {
+    const res = await request('GET', '/api/schedule/teacher/T_UNKNOWN');
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.teacherId).toBe('T_UNKNOWN');
+    expect(res.body.count).toBe(0);
+    expect(res.body.subjects).toEqual([]);
   });
 
   test('GET /api/search/:courseId returns course and sections from BST in O(log n)', async () => {

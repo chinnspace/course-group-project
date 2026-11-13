@@ -13,14 +13,16 @@ import {
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 
 /**
- * Formats a time slot into a readable HH:00 string (e.g. 0 -> "08:00").
+ * Formats a time slot into a readable HH:MM string with half-hour granularity (e.g. 0 -> "08:00", 1 -> "08:30").
  * @param {number} slot
  * @returns {string}
  */
 function formatSlot(slot) {
   if (slot === null || slot === undefined) return 'N/A';
-  const hour = (8 + Number(slot)) % 24;
-  return `${String(hour).padStart(2, '0')}:00`;
+  const totalMinutes = 8 * 60 + Number(slot) * 30;
+  const hour = Math.floor(totalMinutes / 60) % 24;
+  const minute = totalMinutes % 60;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
 /**

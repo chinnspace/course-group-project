@@ -63,14 +63,56 @@
 
   <!-- Main Container -->
   <main class="main-container">
+    <!-- Teacher Scheduling Filter Panel -->
+    <section class="teacher-filter-card">
+      <div class="teacher-filter-header">
+        <div class="filter-header-left">
+          <span class="filter-icon">👨‍🏫</span>
+          <div>
+            <h3 class="filter-title">Teacher Scheduling Filter</h3>
+            <p class="filter-subtitle">Select specific teachers to schedule in this batch (preserving existing assignments), or choose Select All</p>
+          </div>
+        </div>
+        <div class="filter-header-right">
+          <button id="selectAllTeachersBtn" class="btn btn-sm btn-secondary" type="button">Select All</button>
+          <button id="deselectAllTeachersBtn" class="btn btn-sm btn-secondary" type="button">Deselect All</button>
+          <span id="selectedTeachersBadge" class="count-badge">All Teachers</span>
+        </div>
+      </div>
+      <div id="teacherCheckboxesContainer" class="teacher-checkboxes-container">
+        <!-- Dynamically rendered teacher checkboxes -->
+      </div>
+    </section>
+
     <!-- Controls Bar -->
     <section class="controls-bar">
-      <!-- Year Level Tabs -->
-      <div class="tabs-container" role="tablist">
-        <button class="tab-btn" data-year="1" role="tab">Year 1</button>
-        <button class="tab-btn active" data-year="2" role="tab">Year 2</button>
-        <button class="tab-btn" data-year="3" role="tab">Year 3</button>
-        <button class="tab-btn" data-year="4" role="tab">Year 4</button>
+      <!-- Left side: View Mode Toggle & Selectors -->
+      <div class="view-controls-group">
+        <!-- View Mode Switcher -->
+        <div class="view-mode-toggle" role="tablist">
+          <button id="viewModeYearBtn" class="toggle-mode-btn active" type="button">
+            🎓 By Year Level
+          </button>
+          <button id="viewModeTeacherBtn" class="toggle-mode-btn" type="button">
+            👨‍🏫 By Individual Teacher
+          </button>
+        </div>
+
+        <!-- Year Level Tabs (Shown in Year Mode) -->
+        <div id="yearTabsContainer" class="tabs-container" role="tablist">
+          <button class="tab-btn" data-year="1" role="tab">Year 1</button>
+          <button class="tab-btn active" data-year="2" role="tab">Year 2</button>
+          <button class="tab-btn" data-year="3" role="tab">Year 3</button>
+          <button class="tab-btn" data-year="4" role="tab">Year 4</button>
+        </div>
+
+        <!-- Teacher Selector (Shown in Teacher Mode) -->
+        <div id="teacherSelectContainer" class="teacher-select-container hidden">
+          <label for="teacherSelectDropdown" class="teacher-select-label">Select Teacher:</label>
+          <select id="teacherSelectDropdown" class="teacher-select-dropdown">
+            <!-- Dynamically populated options -->
+          </select>
+        </div>
       </div>
 
       <!-- Quick Legend -->
@@ -202,14 +244,21 @@
                 <label for="lockStartTime">Start Time Slot *</label>
                 <select id="lockStartTime">
                   <option value="0">08:00 (Slot 0)</option>
-                  <option value="1">09:00 (Slot 1)</option>
-                  <option value="2">10:00 (Slot 2)</option>
-                  <option value="3">11:00 (Slot 3)</option>
-                  <option value="4">12:00 (Slot 4)</option>
-                  <option value="5">13:00 (Slot 5)</option>
-                  <option value="6">14:00 (Slot 6)</option>
-                  <option value="7">15:00 (Slot 7)</option>
-                  <option value="8">16:00 (Slot 8)</option>
+                  <option value="1">08:30 (Slot 1)</option>
+                  <option value="2">09:00 (Slot 2)</option>
+                  <option value="3">09:30 (Slot 3)</option>
+                  <option value="4">10:00 (Slot 4)</option>
+                  <option value="5">10:30 (Slot 5)</option>
+                  <option value="6">11:00 (Slot 6)</option>
+                  <option value="7">11:30 (Slot 7)</option>
+                  <option value="8">12:00 (Slot 8)</option>
+                  <option value="9">12:30 (Slot 9)</option>
+                  <option value="10">13:00 (Slot 10)</option>
+                  <option value="11">13:30 (Slot 11)</option>
+                  <option value="12">14:00 (Slot 12)</option>
+                  <option value="13">14:30 (Slot 13)</option>
+                  <option value="14">15:00 (Slot 14)</option>
+                  <option value="15">15:30 (Slot 15)</option>
                 </select>
               </div>
               <div class="form-group">
@@ -250,9 +299,21 @@
                 <label for="blockStartTime">Start Time Slot *</label>
                 <select id="blockStartTime">
                   <option value="0">08:00 (Slot 0)</option>
-                  <option value="4">12:00 (Slot 4)</option>
-                  <option value="8">16:00 (Slot 8)</option>
-                  <option value="12">20:00 (Slot 12)</option>
+                  <option value="1">08:30 (Slot 1)</option>
+                  <option value="2">09:00 (Slot 2)</option>
+                  <option value="3">09:30 (Slot 3)</option>
+                  <option value="4">10:00 (Slot 4)</option>
+                  <option value="5">10:30 (Slot 5)</option>
+                  <option value="6">11:00 (Slot 6)</option>
+                  <option value="7">11:30 (Slot 7)</option>
+                  <option value="8">12:00 (Slot 8)</option>
+                  <option value="9">12:30 (Slot 9)</option>
+                  <option value="10">13:00 (Slot 10)</option>
+                  <option value="11">13:30 (Slot 11)</option>
+                  <option value="12">14:00 (Slot 12)</option>
+                  <option value="13">14:30 (Slot 13)</option>
+                  <option value="14">15:00 (Slot 14)</option>
+                  <option value="15">15:30 (Slot 15)</option>
                 </select>
               </div>
               <div class="form-group">

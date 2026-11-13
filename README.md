@@ -13,8 +13,8 @@
   - **Auto-Fill:** ระบบ Backtracking จัดตารางส่วนที่เหลืออัตโนมัติโดยหลบหลีกเวลาที่ถูกล็อคและเวลาไม่ว่างของอาจารย์
   - **Post-Tuning (Drag & Drop):** ผู้ใช้สามารถลากสลับวิชาบนหน้าเว็บได้แบบ Real-time พร้อมระบบแจ้งเตือนและ Rollback อัตโนมัติหากเกิดการชน (Teacher/Room/Year Collision)
 - **🔍 O(log N) Fast BST Search:** ค้นหารายวิชาและดึงข้อมูลทุกเซกชันได้อย่างรวดเร็วด้วย **Binary Search Tree**
-- **⚡ O(1) Secondary Indexing:** ดึงตารางเรียนเฉพาะชั้นปี (ปี 1–4) ออกมาแสดงผลได้ในเวลา $O(1)$ ทันทีผ่าน `scheduleByYear`
-- **🌐 Interactive Web UI:** หน้าเว็บกราฟิก Responsive แสดงตารางเรียนจันทร์–ศุกร์ สลับชั้นปี และรองรับการลากวาง (HTML5 Drag & Drop)
+- **⚡ O(1) Dual Secondary Indexing:** ดึงตารางเรียนเฉพาะชั้นปี (ปี 1–4) ผ่าน `scheduleByYear` และดึงตารางสอนเฉพาะรายอาจารย์ผ่าน `scheduleByTeacher` ในเวลา $O(1)$ ทันที
+- **🌐 Interactive Web UI & View Mode Toggle:** แสดงตารางเรียนจันทร์–ศุกร์ สลับมุมมองได้ทั้งแบบรายชั้นปี (ปี 1–4) หรือรายอาจารย์ผู้สอน พร้อมแผงคัดกรองอาจารย์ (Teacher Filter Panel) และรองรับการลากวาง (HTML5 Drag & Drop) ตรวจจับการชนแบบ Real-time
 - **💾 State Persistence & CSV Export:** บันทึกและโหลดสถานะตารางสอนด้วย `BigInt` serialization (`data/saved_schedule.json`) พร้อมส่งออกตารางเรียนเป็นไฟล์ CSV รายปีหรือรวมทุกชั้นปี
 - **🎛️ Advanced Input & Pre-Assignment Controls:** อัปโหลดไฟล์ CSV รายวิชา/อาจารย์ (`subjects.csv` / `teachers.csv`) จากหน้าเว็บโดยตรง พร้อมแผงตั้งค่าล็อควิชาบังคับและบล็อคเวลาอาจารย์ล่วงหน้าเข้าสู่ Bitmask ก่อนกด Auto-Schedule
 
@@ -32,9 +32,10 @@ flowchart TD
     B -->|"วิชาที่เหลือ isLocked = false"| E["3. ย้ายลง Array & MRV QuickSort"]
     E -->|"เรียงลำดับ Fail-first"| F["4. Recursive Backtracking Solver"]
     D <-->|"Bitwise AND เช็คการชน O(1)"| F
-    F -->|"ได้ตารางสมบูรณ์"| G["5. สร้างดัชนี BST & Secondary Index"]
+    F -->|"ได้ตารางสมบูรณ์"| G["5. สร้างดัชนี BST & Secondary Indexes"]
     G -->|"ค้นหารายวิชา O(log N)"| H["BST.search(courseId)"]
     G -->|"ดึงตารางรายชั้นปี O(1)"| I["scheduleByYear[yearLevel]"]
+    G -->|"ดึงตารางรายอาจารย์ O(1)"| I2["scheduleByTeacher[teacherId]"]
     G -->|"Express REST API"| J["6. Web Server (src/server.js)"]
     J <-->|"HTML5 Drag & Drop + Post-Tuning"| K["7. Interactive Web UI (public/)"]
 ```
@@ -43,10 +44,10 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | **Phase 1: Import** | Singly Linked List | $O(1)$ Insertion | แตก Section และรองรับข้อมูลขนาดใหญ่โดยไม่ต้องจองหน่วยความจำล่วงหน้า |
 | **Phase 2: Bitmask** | 64-bit Bitmask (`BigInt`) | $O(1)$ Collision Check | ตรวจสอบการชนของอาจารย์, ห้องเรียน, และชั้นปีพร้อมกัน |
-| **Phase 3: Sort** | QuickSort + MRV Heuristics | $O(N \log N)$ | จัดเรียงวิชายาก (ชั่วโมงยาว/ห้องแล็บ) ขึ้นมาทำก่อน |
+| **Phase 3: Sort & Filter** | QuickSort + MRV Heuristics + Teacher Filter | $O(N \log N)$ | กรองวิชาตามอาจารย์/วิชาที่จัดแล้ว และจัดเรียงวิชายากขึ้นมาทำก่อน |
 | **Phase 4: Solve** | Recursive Backtracking | $O(S^N)$ (Pruned) | ลองวางเวลา หากชนจะ Backtrack ย้อนกลับและล้างบิต |
 | **Phase 5: Tuning** | Drag-and-Drop Validation | $O(1)$ | ตรวจสอบความถูกต้องของการย้าย/สลับคาบเรียน พร้อม Rollback |
-| **Phase 6: Index** | Binary Search Tree + Secondary Index | ค้นหา $O(\log N)$, ชั้นปี $O(1)$ | สร้างดัชนีสืบค้นรหัสวิชา และดึงข้อมูลตารางแยกตามชั้นปี |
+| **Phase 6: Index** | Binary Search Tree + 2 Secondary Indexes | ค้นหา $O(\log N)$, ดึงชั้นปี/อาจารย์ $O(1)$ | สร้างดัชนีสืบค้นรหัสวิชา และดึงข้อมูลตารางแยกตามชั้นปีและรายอาจารย์ |
 | **Phase 7: Web UI** | Express.js + HTML5 Drag & Drop | Real-time | ให้บริการ REST API และหน้าเว็บอินเตอร์แอคทีฟ |
 | **Phase 8: Persistence & Export** | JSON BigInt Serialization + CSV Exporter | $O(N)$ Serialization | บันทึก/กู้คืนสถานะตารางสอน (`BigInt` Safe) และ Export CSV |
 | **Phase 9: Input & Pre-Assign** | CSV Uploader + Pre-Assignment Constraints | $O(1)$ Constraint Check | อัปโหลดฐานข้อมูล CSV ใหม่ และล็อควิชา/อาจารย์ก่อนรันจัดตาราง |
@@ -129,7 +130,7 @@ npm start
 node src/index.js
 ```
 
-### 4. รัน Unit Tests ทั้งหมด (ครอบคลุม 73 การทดสอบ)
+### 4. รัน Unit Tests ทั้งหมด (ครอบคลุม 75 การทดสอบ)
 ```bash
 npm test
 ```
@@ -139,18 +140,18 @@ npm test
 ## 🧪 ผลลัพธ์การรัน Unit Tests
 
 ```text
-PASS tests/preassign.test.js
-PASS tests/export.test.js
 PASS tests/server.test.js
-PASS tests/scheduler.test.js
+PASS tests/export.test.js
+PASS tests/preassign.test.js
 PASS tests/bst.test.js
 PASS tests/models.test.js
+PASS tests/scheduler.test.js
 PASS tests/bitmask.test.js
 
 Test Suites: 7 passed, 7 total
-Tests:       73 passed, 73 total
+Tests:       83 passed, 83 total
 Snapshots:   0 total
-Time:        1.837 s
+Time:        1.74 s
 Ran all test suites.
 ```
 

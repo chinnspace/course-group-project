@@ -46,15 +46,15 @@ timetable-scheduler-js/
 5. Write a function `assignSlot(...)` to Bitwise OR (`|`) the slotMask into the 3 timetables (used for both locked compulsory subjects and auto-scheduling).
 6. Create `tests/bitmask.test.js`: Write Jest tests to verify teacher pre-blocking, collision detection, and slot assignment."
 
-### 🟦 Phase 3: Sort & Prepare (MRV Heuristics)
+### 🟦 Phase 3: Sort & Prepare (MRV Heuristics & Teacher Filtering)
 **Prompt to AI:**
-"Please implement Phase 3: Sorting and Preparation.
-
-1. In `src/core/scheduler.js`, write a function `prepareSubjects(linkedList)`.
-2. Traverse the Linked List: if `isLocked === true` (Compulsory subjects with fixed times), immediately call `assignSlot` to lock their bitmasks and record their `assignedDay`/`assignedTime`.
-3. Collect all remaining (`isLocked === false`) Department/Elective subjects into a standard JavaScript Array.
-4. Sort the array using the MRV (Minimum Remaining Values) heuristic or a proxy metric (e.g., subjects with longer `hours` or stricter room constraints come first).
-5. Create/Update `tests/scheduler.test.js`: Write a Jest test to ensure locked subjects are pre-assigned and remaining subjects are properly sorted."
+"Please implement Phase 3: Sorting, Filtering, and Preparation.
+1. In `src/core/scheduler.js`, write a function `prepareSubjects(linkedList, targetTeacherIds = [])`.
+2. Traverse the Linked List and convert it into a standard JavaScript Array.
+3. Filter out any subjects where `isLocked === true` OR `assignedDay !== -1` (already scheduled in a previous batch).
+4. **Teacher Filter Rule:** If `targetTeacherIds` is provided and non-empty, keep ONLY subjects whose `teacherId` is included in `targetTeacherIds`.
+5. Sort the remaining subjects using the MRV (Minimum Remaining Values) heuristic (e.g., subjects with specific constraints or longer `hours` come first).
+6. Update `tests/scheduler.test.js`: Write Jest tests to verify filtering by specific `teacherIds`, skipping already-assigned subjects, and MRV sorting."
 
 ### 🟦 Phase 4: Auto-Scheduling (Backtracking)
 **Prompt to AI:**
@@ -76,32 +76,28 @@ timetable-scheduler-js/
 3. If it collides, revert the bitmasks to the original state and return a detailed error (e.g., 'Teacher Collision', 'Room Collision', or 'Year Collision'). If valid, apply the new mask and return success.
 4. Add tests for this function in `tests/scheduler.test.js`."
 
-### 🟦 Phase 6: Indexing (BST) and Output
+### 🟦 Phase 6: Indexing (BST) and Output (By Year & By Teacher)
 **Prompt to AI:**
 "Please implement Phase 6: Indexing and Output.
+1. Create `src/models/BST.js`: A Binary Search Tree class using `courseId` as the insertion key.
+2. Build two Secondary Indexes during insertion:
+   - `scheduleByYear[yearLevel]`: An array storing references to Subject objects for O(1) year-level timetable lookup.
+   - `scheduleByTeacher[teacherId]`: A hash map storing arrays of Subject references for O(1) individual teacher timetable lookup.
+3. Write functions `printTimetableByYear(year)` and `printTimetableByTeacher(teacherId)` to display formatted schedules.
+4. Create `tests/bst.test.js`: Write Jest tests to verify BST search O(log n) and both secondary indexes."
 
-1. Create `src/models/BST.js`: A Binary Search Tree class. The insertion key should be the `courseId`.
-2. As we insert all scheduled Subjects (both locked and auto-scheduled) into the BST, we must also build a Secondary Index: an array `scheduleByYear[yearLevel]` that stores references to the Subject objects, so we can output timetables per year in O(1) time.
-3. Write a function `printTimetableByYear(year)` that fetches data from `scheduleByYear` and prints a formatted schedule to the console.
-4. Create `tests/bst.test.js`: Write Jest tests to verify BST insertion, searching by `courseId` in O(log n), and that the secondary index correctly groups subjects by year level."
-
-### 🟦 Phase 7: Express REST API & Frontend UI (Timetable Grid + Drag & Drop)
-
+### 🟦 Phase 7: Web Server (Express API) & Frontend UI
 **Prompt to AI:**
 "Please implement Phase 7: Web Server and Interactive Frontend UI.
-
-1. Create `src/server.js`: Set up an Express.js server serving the `public/` folder and providing REST API endpoints:
-   - `POST /api/schedule/auto`: Runs CSV parsing, teacher pre-blocking, MRV sorting, Backtracking scheduling, and BST/Secondary Index building.
-   - `GET /api/schedule/year/:year`: Returns the scheduled subjects for a specific year level (1–4) from `scheduleByYear`.
-   - `POST /api/schedule/move`: Receives `{ courseId, section, newDay, newStartTime, newRoom }`, looks up the subject, calls `validateMove()`, and returns success or the collision error message.
-   - `GET /api/search/:courseId`: Searches a subject using the BST in O(log n).
-
-2. Create `public/index.html` and `public/style.css`: Build a clean, responsive timetable grid UI (Monday–Friday rows, time slot columns) with:
-   - Year-level tabs (Year 1, Year 2, Year 3, Year 4).
-   - An 'Auto-Schedule' button, a course search bar, and a notification banner for alerts.
-   - Distinct visual badges for `Compulsory` (locked) vs. `Department` courses.
-
-3. Create `public/app.js`: Fetch timetable data for the selected year, render course blocks spanning their `hours` duration, and implement HTML5 Drag-and-Drop (`dragstart`, `dragover`, `drop`) so users can drag courses to new slots. On drop, call `POST /api/schedule/move`; if a collision occurs, display an alert and revert the card's position."
+1. Create `src/server.js` using Express to serve static files from `public/` and expose REST APIs:
+   - `POST /api/schedule/auto`: Accepts JSON body `{ teacherIds?: string[] }`. Filters subjects by the selected teachers (or schedules all if empty), runs Backtracking while preserving existing bitmasks from previous runs, updates the BST/indexes, and returns the scheduled data.
+   - `GET /api/schedule/year/:year`: Returns the schedule for a specific year level (1-4).
+   - `GET /api/schedule/teacher/:teacherId`: Returns the schedule for a specific teacher.
+   - `POST /api/schedule/move`: Validates and executes manual drag-and-drop moves via `validateMove`.
+2. Create `public/index.html`, `public/style.css`, and `public/app.js`:
+   - Add a Teacher Filter panel (multi-select checkboxes + 'Select All') to choose specific teachers before clicking 'Auto Schedule'.
+   - Render a clean weekly timetable grid (Monday-Friday, time slots) with a toggle to view timetables either by Year Level (1-4) or by Individual Teacher.
+   - Support HTML5 Drag-and-Drop to move subject blocks and display collision alerts if invalid."
 
 ### 🟦 Phase 8: Export & Persistence (CSV / JSON Save & Load)
 

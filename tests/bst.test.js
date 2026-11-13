@@ -1,5 +1,13 @@
 import { jest } from '@jest/globals';
-import { BST, BSTNode, printTimetableByYear, setActiveBST } from '../src/models/BST.js';
+import {
+  BST,
+  BSTNode,
+  printTimetableByYear,
+  printTimetableByTeacher,
+  scheduleByYear,
+  scheduleByTeacher,
+  setActiveBST
+} from '../src/models/BST.js';
 import { Subject } from '../src/models/Subject.js';
 import { parseSubjectsCSV, parseTeachersCSV } from '../src/core/csvParser.js';
 import { preBlockTeacherUnavailability, resetTimetables } from '../src/core/bitmaskHelper.js';
@@ -10,7 +18,7 @@ describe('Phase 6: Binary Search Tree (BST) & Secondary Indexing', () => {
     resetTimetables();
   });
 
-  test('BST initializes with empty root and scheduleByYear array of size 5', () => {
+  test('BST initializes with empty root, scheduleByYear array of size 5, and empty scheduleByTeacher object', () => {
     const bst = new BST();
     expect(bst.root).toBeNull();
     expect(bst.size).toBe(0);
@@ -20,6 +28,8 @@ describe('Phase 6: Binary Search Tree (BST) & Secondary Indexing', () => {
       expect(Array.isArray(bst.scheduleByYear[y])).toBe(true);
       expect(bst.scheduleByYear[y]).toHaveLength(0);
     }
+    expect(typeof bst.scheduleByTeacher).toBe('object');
+    expect(Object.keys(bst.scheduleByTeacher)).toHaveLength(0);
   });
 
   test('BST correctly inserts subjects maintaining binary search tree invariant', () => {
@@ -127,6 +137,39 @@ describe('Phase 6: Binary Search Tree (BST) & Secondary Indexing', () => {
     expect(bst.getScheduleByYear(0)).toHaveLength(0);
   });
 
+  test('Secondary Index scheduleByTeacher groups subjects by teacher ID in O(1) time', () => {
+    const bst = new BST();
+
+    const t1_a = new Subject({ courseId: 'ENE210', section: 1, teacherId: 'T_Wichai', yearLevel: 2 });
+    const t1_b = new Subject({ courseId: 'ENE210', section: 2, teacherId: 'T_Wichai', yearLevel: 2 });
+    const t2_a = new Subject({ courseId: 'ENE220', section: 1, teacherId: 'T_Sompong', yearLevel: 2 });
+    const t3_a = new Subject({ courseId: 'GEN101', section: 1, teacherId: 'T_GEN', yearLevel: 1 });
+
+    bst.insertAll([t1_a, t1_b, t2_a, t3_a]);
+
+    // O(1) direct object lookup via scheduleByTeacher
+    expect(bst.scheduleByTeacher['T_Wichai']).toEqual([t1_a, t1_b]);
+    expect(bst.scheduleByTeacher['T_Sompong']).toEqual([t2_a]);
+    expect(bst.scheduleByTeacher['T_GEN']).toEqual([t3_a]);
+
+    // Access via getScheduleByTeacher method
+    expect(bst.getScheduleByTeacher('T_Wichai')).toHaveLength(2);
+    expect(bst.getScheduleByTeacher('T_Sompong')).toHaveLength(1);
+    expect(bst.getScheduleByTeacher('NON_EXISTENT')).toHaveLength(0);
+    expect(bst.getScheduleByTeacher('')).toHaveLength(0);
+  });
+
+  test('setActiveBST synchronizes module-level scheduleByYear and scheduleByTeacher', () => {
+    const bst = new BST();
+    const s1 = new Subject({ courseId: 'ENE230', section: 1, teacherId: 'T_Prayuth', yearLevel: 2 });
+    bst.insert(s1);
+
+    setActiveBST(bst);
+
+    expect(scheduleByYear[2]).toContain(s1);
+    expect(scheduleByTeacher['T_Prayuth']).toContain(s1);
+  });
+
   test('printTimetableByYear formats and outputs timetable schedule for a year', () => {
     const bst = new BST();
     const s1 = new Subject({
@@ -180,6 +223,63 @@ describe('Phase 6: Binary Search Tree (BST) & Secondary Indexing', () => {
     logSpy.mockRestore();
   });
 
+  test('printTimetableByTeacher formats and outputs timetable schedule for an individual teacher', () => {
+    const bst = new BST();
+    const s1 = new Subject({
+      courseId: 'ENE210',
+      courseName: 'Discrete Mathematics',
+      section: 1,
+      teacherId: 'T_Wichai',
+      reqRoom: 'N18_Room1',
+      yearLevel: 2,
+      hours: 3,
+      assignedDay: 0,
+      assignedTime: 8
+    });
+    const s2 = new Subject({
+      courseId: 'ENE210',
+      courseName: 'Discrete Mathematics',
+      section: 2,
+      teacherId: 'T_Wichai',
+      reqRoom: 'N18_Room1',
+      yearLevel: 2,
+      hours: 3,
+      isLocked: false,
+      assignedDay: 3,
+      assignedTime: 2
+    });
+
+    bst.insert(s1);
+    bst.insert(s2);
+
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+
+    const output = bst.printTimetableByTeacher('T_Wichai');
+
+    expect(logSpy).toHaveBeenCalled();
+    expect(output).toContain('Timetable Schedule for Teacher: T_Wichai');
+    expect(output).toContain('Monday');
+    expect(output).toContain('ENE210 (Sec 1) - Discrete Mathematics');
+    expect(output).toContain('Thursday');
+    expect(output).toContain('ENE210 (Sec 2) - Discrete Mathematics');
+
+    // Standalone printTimetableByTeacher invocation
+    const standaloneOutput = printTimetableByTeacher('T_Wichai', bst);
+    expect(standaloneOutput).toContain('Timetable Schedule for Teacher: T_Wichai');
+
+    logSpy.mockRestore();
+  });
+
+  test('printTimetableByTeacher handles empty teacher schedule gracefully', () => {
+    const bst = new BST();
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+
+    const output = printTimetableByTeacher('T_NonExistent', bst);
+
+    expect(output).toContain('No subjects scheduled for Teacher T_NonExistent.');
+    logSpy.mockRestore();
+  });
+
   test('Full pipeline: Parse -> Pre-block -> Prepare -> Solve -> Index in BST -> Output', () => {
     // 1. Parse CSV databases
     const teachers = parseTeachersCSV('data/sample_teachers_input_database.csv');
@@ -223,12 +323,34 @@ describe('Phase 6: Binary Search Tree (BST) & Secondary Indexing', () => {
     const year4Schedule = bst.getScheduleByYear(4);
     expect(year4Schedule).toHaveLength(1); // ENE490
 
-    // 6. Test output generation
+    // 6. Verify Secondary Index scheduleByTeacher O(1)
+    const wichaiSchedule = bst.getScheduleByTeacher('T_Wichai');
+    expect(wichaiSchedule).toHaveLength(3); // ENE210 Sec 1 & 2, ENE310 Sec 1
+    const wichaiCourses = wichaiSchedule.map((s) => s.courseId);
+    expect(wichaiCourses).toContain('ENE210');
+    expect(wichaiCourses).toContain('ENE310');
+
+    const sompongSchedule = bst.getScheduleByTeacher('T_Sompong');
+    expect(sompongSchedule).toHaveLength(4); // ENE220, ENE230 (2), ENE490
+    const sompongCourses = sompongSchedule.map((s) => s.courseId);
+    expect(sompongCourses).toContain('ENE220');
+    expect(sompongCourses).toContain('ENE230');
+    expect(sompongCourses).toContain('ENE490');
+
+    const manaSchedule = bst.getScheduleByTeacher('T_Mana');
+    expect(manaSchedule).toHaveLength(4); // GEN101 Sec 1..4
+    expect(manaSchedule[0].courseId).toBe('GEN101');
+
+    // 7. Test output generation
     const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
     const year2Output = bst.printTimetableByYear(2);
     expect(year2Output).toContain('ENE210');
     expect(year2Output).toContain('ENE220');
     expect(year2Output).toContain('ENE230');
+
+    const teacherOutput = bst.printTimetableByTeacher('T_Wichai');
+    expect(teacherOutput).toContain('Timetable Schedule for Teacher: T_Wichai');
+    expect(teacherOutput).toContain('ENE210');
     logSpy.mockRestore();
   });
 });
