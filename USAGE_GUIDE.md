@@ -24,17 +24,17 @@
 
 ```mermaid
 flowchart TD
-    A["1. นำเข้าข้อมูล CSV (Subjects & Teachers)"] -->|สร้าง Node ต่อท้าย O(1)| B["Singly Linked List"]
-    B -->|วิชาบังคับ isLocked = true| C["2. Pre-Assignment & Teacher Blocks"]
-    C -->|เซ็ตบิต 64-bit BigInt| D["Bitmask Timetables (Teacher/Room/Year)"]
-    B -->|วิชาที่เหลือ isLocked = false| E["3. ย้ายลง Array & MRV QuickSort"]
-    E -->|เรียงลำดับ Fail-first| F["4. Recursive Backtracking Solver"]
-    D <-->|Bitwise AND เช็คการชน O(1)| F
-    F -->|ได้ตารางสมบูรณ์| G["5. สร้างดัชนี BST & Secondary Index"]
-    G -->|ค้นหารายวิชา O(log N)| H["BST.search(courseId)"]
-    G -->|ดึงตารางรายชั้นปี O(1)| I["scheduleByYear[yearLevel]"]
-    G -->|Express REST API| J["6. Web Server (src/server.js)"]
-    J <-->|HTML5 Drag & Drop + Post-Tuning| K["7. Interactive Web UI (public/)"]
+    A["1. นำเข้าข้อมูล CSV (Subjects & Teachers)"] -->|"สร้าง Node ต่อท้าย O(1)"| B["Singly Linked List"]
+    B -->|"วิชาบังคับ isLocked = true"| C["2. Pre-Assignment & Teacher Blocks"]
+    C -->|"เซ็ตบิต 64-bit BigInt"| D["Bitmask Timetables (Teacher/Room/Year)"]
+    B -->|"วิชาที่เหลือ isLocked = false"| E["3. ย้ายลง Array & MRV QuickSort"]
+    E -->|"เรียงลำดับ Fail-first"| F["4. Recursive Backtracking Solver"]
+    D <-->|"Bitwise AND เช็คการชน O(1)"| F
+    F -->|"ได้ตารางสมบูรณ์"| G["5. สร้างดัชนี BST & Secondary Index"]
+    G -->|"ค้นหารายวิชา O(log N)"| H["BST.search(courseId)"]
+    G -->|"ดึงตารางรายชั้นปี O(1)"| I["scheduleByYear[yearLevel]"]
+    G -->|"Express REST API"| J["6. Web Server (src/server.js)"]
+    J <-->|"HTML5 Drag & Drop + Post-Tuning"| K["7. Interactive Web UI (public/)"]
 ```
 
 | ขั้นตอน | โครงสร้างข้อมูล / อัลกอริทึม | ความซับซ้อนเชิงเวลา (Time Complexity) | หน้าที่ |
@@ -46,6 +46,8 @@ flowchart TD
 | **Phase 5: Tuning** | Drag-and-Drop Validation | $O(1)$ | ตรวจสอบความถูกต้องของการย้าย/สลับคาบเรียน พร้อมรายงานสาเหตุที่ชน |
 | **Phase 6: Index** | Binary Search Tree + Secondary Index | ค้นหาวิชา $O(\log N)$, ดึงรายชั้นปี $O(1)$ | สร้างดัชนีค้นหาและรายงานผลตารางเรียนทางหน้าจอ |
 | **Phase 7: Web UI** | Express.js + HTML5 Drag & Drop | Real-time Web Interface | ให้บริการ REST API และหน้าเว็บโต้ตอบแบบลากวาง |
+| **Phase 8: Persistence & Export** | JSON BigInt Serialization + CSV Exporter | $O(N)$ Serialization | บันทึก/กู้คืนสถานะตารางสอน (`BigInt` Safe) และ Export CSV |
+| **Phase 9: Input Controls** | CSV Uploader + Pre-Assignment Constraints | $O(1)$ Pre-blocking | อัปโหลด CSV และล็อควิชา/อาจารย์ก่อนรันจัดตาราง |
 
 ---
 
@@ -64,12 +66,12 @@ timetable-scheduler-js/
 │   ├── sample_subjects_input_database.csv  # ฐานข้อมูลรายวิชา, ชั้นปี, เซกชัน, และการล็อคเวลา
 │   └── sample_teachers_input_database.csv  # ฐานข้อมูลเงื่อนไขเวลาที่อาจารย์ไม่ว่าง
 ├── public/                               # ไฟล์หน้าเว็บ Frontend
-│   ├── index.html                        # โครงสร้างหน้าเว็บ แท็บชั้นปี ช่องค้นหา BST และตาราง
-│   ├── style.css                         # ดีไซน์ตารางเรียน Responsive Grid & Color Tokens
-│   └── app.js                            # ตรรกะ Frontend: HTML5 Drag & Drop, API Fetching
+│   ├── index.html                        # โครงสร้างหน้าเว็บ แท็บชั้นปี ช่องค้นหา BST, โมดัล Constraints
+│   ├── style.css                         # ดีไซน์ตารางเรียน Responsive Grid & Modal UI
+│   └── app.js                            # ตรรกะ Frontend: Drag & Drop, API Fetching, Upload & Constraints
 ├── src/
 │   ├── index.js                          # Core Entry Point / API Export และ CLI Runner
-│   ├── server.js                         # Express.js REST API Web Server
+│   ├── server.js                         # Express.js REST API Web Server (Upload & Pre-assign endpoints)
 │   ├── models/
 │   │   ├── Subject.js                    # คลาสโมเดล Subject
 │   │   ├── LinkedList.js                 # โครงสร้าง Singly Linked List และ Node
@@ -77,13 +79,16 @@ timetable-scheduler-js/
 │   └── core/
 │       ├── bitmaskHelper.js              # ตรรกะบิตมาสก์ BigInt (อาจารย์, ห้อง, ชั้นปี)
 │       ├── scheduler.js                  # MRV Sorting, Backtracking, และ validateMove
-│       └── csvParser.js                  # ตัวอ่านและแปลงไฟล์ CSV รองรับการแตกเซกชัน
-└── tests/                                # ชุดทดสอบ Jest (60 Unit Tests)
+│       ├── csvParser.js                  # ตัวอ่านและแปลงไฟล์ CSV รองรับการแตกเซกชัน
+│       └── exportHelper.js               # ตัวส่งออกไฟล์ CSV และบันทึก/โหลด State (BigInt Safe)
+└── tests/                                # ชุดทดสอบ Jest (73 Unit Tests)
     ├── models.test.js                    # Unit Tests สำหรับ Subject, LinkedList, CSV Parser
     ├── bitmask.test.js                   # Unit Tests สำหรับ Bitmask, Collision, Pre-blocking
     ├── scheduler.test.js                 # Unit Tests สำหรับ MRV, Backtracking, validateMove
     ├── bst.test.js                       # Unit Tests สำหรับ BST, Secondary Index, Output
-    └── server.test.js                    # Unit Tests สำหรับ Express REST API
+    ├── server.test.js                    # Unit Tests สำหรับ Express REST API
+    ├── export.test.js                    # Unit Tests สำหรับ CSV Export และ BigInt Save/Load State
+    └── preassign.test.js                 # Unit Tests สำหรับ Upload CSV, Pre-assign Locks & Conflict Detection
 ```
 
 ---
@@ -177,6 +182,14 @@ npm test
 | `GET` | `/api/schedule/year/:year` | `:year` (1–4) | ดึงตารางเรียนของชั้นปีที่ระบุในระดับ $O(1)$ | `{"success": true, "year": 2, "count": 5, "subjects": [...]}` |
 | `POST` | `/api/schedule/move` | `{"courseId": "ENE210", "section": 1, "newDay": 3, "newStartTime": 0, "newRoom": "N18_Room1"}` | ตรวจสอบและย้ายวิชา (Drag & Drop) หากชนจะคืน Error | `{"success": true, "valid": true}` หรือ `{"success": false, "error": "Teacher Collision"}` |
 | `GET` | `/api/search/:courseId` | `:courseId` (เช่น `ENE210`) | ค้นหาวิชาและทุกเซกชันผ่าน BST ใน $O(\log N)$ | `{"success": true, "found": true, "courseId": "ENE210", "sections": [...]}` |
+| `GET` | `/api/export/csv/:year` | `:year` (1–4 หรือ `all`) | ดาวน์โหลดตารางเรียนเป็นไฟล์ CSV รายปีหรือรวมทุกปี | คืนค่าเป็น Content-Type: `text/csv` และ Attachment Header |
+| `POST` | `/api/schedule/save` | - | บันทึกสถานะปัจจุบัน (วิชา + Bitmask strings) ลงไฟล์ JSON | `{"success": true, "message": "Saved", "path": "..."}` |
+| `POST` | `/api/schedule/load` | - | กู้คืนสถานะจาก JSON แปลง Bitmask กลับเป็น `BigInt` | `{"success": true, "message": "Loaded", "count": 11}` |
+| `POST` | `/api/upload/subjects` | ไฟล์ CSV (`text/csv`, `json`, multipart) | อัปโหลดฐานข้อมูลรายวิชาใหม่ เขียนทับลง `data/subjects.csv` | `{"success": true, "filename": "subjects.csv", "recordsCount": 11}` |
+| `POST` | `/api/upload/teachers` | ไฟล์ CSV (`text/csv`, `json`, multipart) | อัปโหลดฐานข้อมูลอาจารย์ใหม่ เขียนทับลง `data/teachers.csv` | `{"success": true, "filename": "teachers.csv", "recordsCount": 4}` |
+| `POST` | `/api/preassign/lock` | `{"type": "subject", "courseId": "ENE230", "day": 0, "startTime": 0, "room": "ComputerLab"}` หรือ `{"type": "teacher", "teacherId": "T_Wichai", "day": 1, "startTime": 0, "hours": 4}` | ล็อควิชาบังคับหรือบล็อคเวลาอาจารย์ล่วงหน้าเข้าสู่ Bitmask | `{"success": true, "message": "Course pre-assigned successfully"}` หรือ `{"success": false, "error": "Pre-assignment conflict"}` (409) |
+| `GET` | `/api/preassign/locks` | - | ดูรายการเงื่อนไขล็อควิชาและบล็อคเวลาอาจารย์ที่ลงทะเบียนไว้ | `{"success": true, "subjectLocks": [...], "teacherBlocks": [...]}` |
+| `POST` | `/api/preassign/clear` | - | ล้างเงื่อนไขการล็อคและบล็อคเวลาทั้งหมด | `{"success": true, "message": "All constraints cleared"}` |
 
 ---
 
@@ -193,8 +206,14 @@ npm test
 3. **การค้นหารายวิชาด่วน ($O(\log N)$ BST Search):**
    - พิมพ์รหัสวิชาในช่อง Search (เช่น `ENE210` หรือ `GEN101`) แล้วกด Enter หรือคลิกปุ่มค้นหา
    - ผลลัพธ์จะแสดงจำนวนเซกชัน วันเวลาที่เรียน อาจารย์ผู้สอน และห้องเรียน พร้อมปุ่ม **"Go to Year X"** เพื่อพาไปยังตารางของชั้นปีนั้นทันที
-4. **ปุ่ม Run Auto-Schedule:**
-   - กดปุ่ม **"Run Auto-Schedule"** เมื่อต้องการรีเซ็ตและจัดตารางใหม่ทั้งหมดจากไฟล์ CSV
+4. **ปุ่มควบคุมบนแถบ Toolbar:**
+   - **"Run Auto-Schedule"**: รีเซ็ตและรัน Backtracking จัดตารางใหม่ทั้งหมดจากไฟล์ CSV
+   - **"📥 Export CSV"**: ดาวน์โหลดตารางเรียนของชั้นปีที่กำลังดูอยู่เป็นไฟล์ `.csv` ทันที
+   - **"💾 Save State"**: บันทึกการจัดตารางปัจจุบัน (รวมทั้งการลากย้ายล่าสุด) เก็บไว้ใน `data/saved_schedule.json`
+   - **"📂 Load State"**: โหลดตารางที่เคยบันทึกไว้กลับมาใช้งาน พร้อมกู้คืนโครงสร้าง Bitmask และ BST ทันที
+   - **"⚙️ Data & Constraints"**: เปิดหน้าต่างจัดการฐานข้อมูลและข้อจำกัดล่วงหน้า:
+     - **อัปโหลด CSV**: อัปโหลดไฟล์ `subjects.csv` และ `teachers.csv` ใหม่เข้าสู่เซิร์ฟเวอร์
+     - **Pre-Assign & Block Time**: ล็อควิชาบังคับ (ระบุวัน เวลา ห้อง) หรือบล็อคช่วงเวลาอาจารย์ที่ไม่สะดวกสอนก่อนสั่ง Auto-Schedule
 
 ---
 
@@ -353,11 +372,16 @@ Singly Linked List พร้อม Node:
 - Express.js HTTP Server ให้บริการ REST API endpoints และโฮสต์ไฟล์หน้าเว็บ `public/`
 - จัดการ State ในหน่วยความจำ และเชื่อมโยงการทำงานทุกส่วนผ่าน HTTP
 
+### 7. `src/core/exportHelper.js`
+- **`exportScheduleToCSV(yearLevel)`**: แปลงข้อมูลรายวิชาจาก `scheduleByYear` เป็นไฟล์ CSV พร้อมดาวน์โหลด
+- **`saveScheduleState(filePath, subjectsList, bitmaskStates)`**: แปลง `BigInt` bitmasks ให้เป็นสตริง (`.toString()`) ป้องกันปัญหา JSON BigInt Serialization และบันทึกลงดิสก์
+- **`loadScheduleState(filePath)`**: อ่านไฟล์ JSON และแปลงสตริงบิตมาสก์กลับเป็น `BigInt` พร้อม Rebuild ต้นไม้ BST และ Secondary Index
+
 ---
 
 ## 🧪 การทดสอบระบบ (Unit Tests)
 
-โปรเจกต์มาพร้อมกับชุดการทดสอบครอบคลุมด้วย Jest จำนวน **60 การทดสอบ** ครอบคลุม 5 ชุดทดสอบ:
+โปรเจกต์มาพร้อมกับชุดการทดสอบครอบคลุมด้วย Jest จำนวน **73 การทดสอบ** ครอบคลุม 7 ชุดทดสอบ:
 
 ```bash
 npm test
@@ -365,16 +389,18 @@ npm test
 
 ผลลัพธ์การทดสอบ:
 ```text
+PASS tests/preassign.test.js
+PASS tests/export.test.js
 PASS tests/server.test.js
 PASS tests/scheduler.test.js
 PASS tests/bst.test.js
 PASS tests/models.test.js
 PASS tests/bitmask.test.js
 
-Test Suites: 5 passed, 5 total
-Tests:       60 passed, 60 total
+Test Suites: 7 passed, 7 total
+Tests:       73 passed, 73 total
 Snapshots:   0 total
-Time:        1.325 s
+Time:        1.837 s
 Ran all test suites.
 ```
 

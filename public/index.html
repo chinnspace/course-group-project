@@ -28,6 +28,22 @@
           <button id="searchBtn" class="btn btn-secondary" title="Search via BST">🔍 Search</button>
         </div>
 
+        <!-- Persistence & Export Actions -->
+        <button id="exportCsvBtn" class="btn btn-secondary" title="Download Timetable CSV">
+          <span class="btn-icon">📥</span> Export CSV
+        </button>
+        <button id="saveStateBtn" class="btn btn-secondary" title="Save Schedule State">
+          <span class="btn-icon">💾</span> Save State
+        </button>
+        <button id="loadStateBtn" class="btn btn-secondary" title="Load Schedule State">
+          <span class="btn-icon">📂</span> Load State
+        </button>
+
+        <!-- Advanced Input & Pre-Assignment Constraints -->
+        <button id="openConstraintsBtn" class="btn btn-secondary" title="Data & Constraints Management">
+          <span class="btn-icon">⚙️</span> Data & Constraints
+        </button>
+
         <!-- Auto-Schedule Trigger -->
         <button id="autoScheduleBtn" class="btn btn-primary">
           <span class="btn-icon">⚡</span> Run Auto-Schedule
@@ -88,6 +104,184 @@
       </div>
     </section>
   </main>
+
+  <!-- Data & Constraints Modal -->
+  <div id="constraintsModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <span class="modal-icon">⚙️</span>
+          <div>
+            <h3 class="modal-title">Data & Constraints Management</h3>
+            <p class="modal-subtitle">Upload custom CSV datasets and pre-assign course or teacher locks prior to auto-scheduling</p>
+          </div>
+        </div>
+        <button id="closeConstraintsBtn" class="close-btn" title="Close">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Section 1: CSV File Uploaders -->
+        <div class="modal-section">
+          <h4 class="section-title">📁 Upload Custom CSV Databases</h4>
+          <div class="upload-grid">
+            <!-- Subjects CSV Uploader -->
+            <div class="upload-card">
+              <div class="upload-card-header">
+                <span class="upload-card-title">📚 Subjects Database (`subjects.csv`)</span>
+              </div>
+              <p class="upload-card-desc">Upload course specifications, hours, sections, and room requirements.</p>
+              <div class="upload-input-group">
+                <input type="file" id="subjectsFileInput" accept=".csv" class="file-input" />
+                <button id="uploadSubjectsBtn" class="btn btn-secondary">Upload Subjects</button>
+              </div>
+              <div id="subjectsUploadStatus" class="upload-status-text"></div>
+            </div>
+
+            <!-- Teachers CSV Uploader -->
+            <div class="upload-card">
+              <div class="upload-card-header">
+                <span class="upload-card-title">👨‍🏫 Teachers Database (`teachers.csv`)</span>
+              </div>
+              <p class="upload-card-desc">Upload teacher unavailabilities and blocked scheduling slots.</p>
+              <div class="upload-input-group">
+                <input type="file" id="teachersFileInput" accept=".csv" class="file-input" />
+                <button id="uploadTeachersBtn" class="btn btn-secondary">Upload Teachers</button>
+              </div>
+              <div id="teachersUploadStatus" class="upload-status-text"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 2: Interactive Pre-Assign / Block Time Form -->
+        <div class="modal-section">
+          <h4 class="section-title">🔒 Pre-Assign & Block Time Constraints</h4>
+          
+          <div class="constraint-type-tabs">
+            <button id="tabSubjectLock" class="tab-pill active" type="button">Lock Compulsory Course</button>
+            <button id="tabTeacherBlock" class="tab-pill" type="button">Block Teacher Time</button>
+          </div>
+
+          <!-- Course Lock Form -->
+          <form id="subjectLockForm" class="constraint-form">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="lockCourseId">Course ID *</label>
+                <input type="text" id="lockCourseId" placeholder="e.g. ENE230" required />
+              </div>
+              <div class="form-group">
+                <label for="lockSection">Section</label>
+                <input type="number" id="lockSection" value="1" min="1" max="10" />
+              </div>
+              <div class="form-group">
+                <label for="lockYearLevel">Year Level</label>
+                <select id="lockYearLevel">
+                  <option value="1">Year 1</option>
+                  <option value="2" selected>Year 2</option>
+                  <option value="3">Year 3</option>
+                  <option value="4">Year 4</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="lockHours">Duration (Hours)</label>
+                <input type="number" id="lockHours" value="3" min="1" max="4" />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="lockDay">Day *</label>
+                <select id="lockDay">
+                  <option value="0">Monday (Day 0)</option>
+                  <option value="1">Tuesday (Day 1)</option>
+                  <option value="2">Wednesday (Day 2)</option>
+                  <option value="3">Thursday (Day 3)</option>
+                  <option value="4">Friday (Day 4)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="lockStartTime">Start Time Slot *</label>
+                <select id="lockStartTime">
+                  <option value="0">08:00 (Slot 0)</option>
+                  <option value="1">09:00 (Slot 1)</option>
+                  <option value="2">10:00 (Slot 2)</option>
+                  <option value="3">11:00 (Slot 3)</option>
+                  <option value="4">12:00 (Slot 4)</option>
+                  <option value="5">13:00 (Slot 5)</option>
+                  <option value="6">14:00 (Slot 6)</option>
+                  <option value="7">15:00 (Slot 7)</option>
+                  <option value="8">16:00 (Slot 8)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="lockRoom">Room</label>
+                <input type="text" id="lockRoom" value="N18_Room1" placeholder="e.g. N18_Room1, ComputerLab" />
+              </div>
+              <div class="form-group">
+                <label for="lockTeacherId">Teacher ID</label>
+                <input type="text" id="lockTeacherId" placeholder="e.g. T_Mana (Optional)" />
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary">
+                <span class="btn-icon">🔒</span> Pre-Assign Course
+              </button>
+            </div>
+          </form>
+
+          <!-- Teacher Block Form (Hidden by default) -->
+          <form id="teacherBlockForm" class="constraint-form hidden">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="blockTeacherId">Teacher ID *</label>
+                <input type="text" id="blockTeacherId" placeholder="e.g. T_Wichai" required />
+              </div>
+              <div class="form-group">
+                <label for="blockDay">Day *</label>
+                <select id="blockDay">
+                  <option value="0">Monday (Day 0)</option>
+                  <option value="1">Tuesday (Day 1)</option>
+                  <option value="2">Wednesday (Day 2)</option>
+                  <option value="3">Thursday (Day 3)</option>
+                  <option value="4">Friday (Day 4)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="blockStartTime">Start Time Slot *</label>
+                <select id="blockStartTime">
+                  <option value="0">08:00 (Slot 0)</option>
+                  <option value="4">12:00 (Slot 4)</option>
+                  <option value="8">16:00 (Slot 8)</option>
+                  <option value="12">20:00 (Slot 12)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="blockHours">Blocked Duration (Hours) *</label>
+                <input type="number" id="blockHours" value="4" min="1" max="16" />
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-danger">
+                <span class="btn-icon">🚫</span> Block Teacher Time
+              </button>
+            </div>
+          </form>
+
+          <!-- Active Pre-Assigned Constraints List -->
+          <div class="active-constraints-container">
+            <div class="active-constraints-header">
+              <h5>Active Pre-Assignments & Blocks (<span id="constraintsCount">0</span>)</h5>
+              <button id="clearConstraintsBtn" class="btn btn-sm btn-outline-danger">Clear All</button>
+            </div>
+            <div id="activeConstraintsList" class="constraints-badges-list">
+              <span class="text-muted">No custom constraints locked.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <footer class="app-footer">
     <p>SmartSchedule © 2026 | Powered by Node.js, Singly Linked List, 64-bit Bitmasking, MRV QuickSort, Backtracking & BST</p>

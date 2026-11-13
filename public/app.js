@@ -15,6 +15,28 @@ const timetableGrid = document.getElementById('timetableGrid');
 const currentYearTitle = document.getElementById('currentYearTitle');
 const courseCountBadge = document.getElementById('courseCountBadge');
 const autoScheduleBtn = document.getElementById('autoScheduleBtn');
+const exportCsvBtn = document.getElementById('exportCsvBtn');
+const saveStateBtn = document.getElementById('saveStateBtn');
+const loadStateBtn = document.getElementById('loadStateBtn');
+const openConstraintsBtn = document.getElementById('openConstraintsBtn');
+const constraintsModal = document.getElementById('constraintsModal');
+const closeConstraintsBtn = document.getElementById('closeConstraintsBtn');
+const uploadSubjectsBtn = document.getElementById('uploadSubjectsBtn');
+const subjectsFileInput = document.getElementById('subjectsFileInput');
+const subjectsUploadStatus = document.getElementById('subjectsUploadStatus');
+const uploadTeachersBtn = document.getElementById('uploadTeachersBtn');
+const teachersFileInput = document.getElementById('teachersFileInput');
+const teachersUploadStatus = document.getElementById('teachersUploadStatus');
+
+const tabSubjectLock = document.getElementById('tabSubjectLock');
+const tabTeacherBlock = document.getElementById('tabTeacherBlock');
+const subjectLockForm = document.getElementById('subjectLockForm');
+const teacherBlockForm = document.getElementById('teacherBlockForm');
+
+const activeConstraintsList = document.getElementById('activeConstraintsList');
+const constraintsCount = document.getElementById('constraintsCount');
+const clearConstraintsBtn = document.getElementById('clearConstraintsBtn');
+
 const notificationBanner = document.getElementById('notificationBanner');
 const notificationIcon = document.getElementById('notificationIcon');
 const notificationMessage = document.getElementById('notificationMessage');
@@ -51,6 +73,59 @@ function setupEventListeners() {
 
   // Auto-schedule button
   autoScheduleBtn.addEventListener('click', handleAutoSchedule);
+
+  // Export & Persistence buttons
+  if (exportCsvBtn) exportCsvBtn.addEventListener('click', handleExportCSV);
+  if (saveStateBtn) saveStateBtn.addEventListener('click', handleSaveState);
+  if (loadStateBtn) loadStateBtn.addEventListener('click', handleLoadState);
+
+  // Constraints Modal open/close
+  if (openConstraintsBtn) {
+    openConstraintsBtn.addEventListener('click', () => {
+      constraintsModal.classList.remove('hidden');
+      fetchConstraints();
+    });
+  }
+
+  if (closeConstraintsBtn) {
+    closeConstraintsBtn.addEventListener('click', () => {
+      constraintsModal.classList.add('hidden');
+    });
+  }
+
+  if (constraintsModal) {
+    constraintsModal.addEventListener('click', (e) => {
+      if (e.target === constraintsModal) {
+        constraintsModal.classList.add('hidden');
+      }
+    });
+  }
+
+  // Upload buttons
+  if (uploadSubjectsBtn) uploadSubjectsBtn.addEventListener('click', handleUploadSubjects);
+  if (uploadTeachersBtn) uploadTeachersBtn.addEventListener('click', handleUploadTeachers);
+
+  // Constraint Tab pills
+  if (tabSubjectLock && tabTeacherBlock) {
+    tabSubjectLock.addEventListener('click', () => {
+      tabSubjectLock.classList.add('active');
+      tabTeacherBlock.classList.remove('active');
+      subjectLockForm.classList.remove('hidden');
+      teacherBlockForm.classList.add('hidden');
+    });
+
+    tabTeacherBlock.addEventListener('click', () => {
+      tabTeacherBlock.classList.add('active');
+      tabSubjectLock.classList.remove('active');
+      teacherBlockForm.classList.remove('hidden');
+      subjectLockForm.classList.add('hidden');
+    });
+  }
+
+  // Constraint Forms
+  if (subjectLockForm) subjectLockForm.addEventListener('submit', handleSubjectLockSubmit);
+  if (teacherBlockForm) teacherBlockForm.addEventListener('submit', handleTeacherBlockSubmit);
+  if (clearConstraintsBtn) clearConstraintsBtn.addEventListener('click', handleClearConstraints);
 
   // Search input & button
   searchBtn.addEventListener('click', handleSearch);
@@ -407,3 +482,256 @@ window.jumpToCourseYear = function (year) {
     searchResultModal.classList.add('hidden');
   }
 };
+
+/**
+ * Handles exporting timetable to CSV.
+ */
+function handleExportCSV() {
+  showNotification('success', `Exporting timetable for Year ${currentYear} as CSV...`);
+  window.location.href = `/api/export/csv/${currentYear}`;
+}
+
+/**
+ * Handles saving schedule session state to JSON.
+ */
+async function handleSaveState() {
+  try {
+    const res = await fetch('/api/schedule/save', { method: 'POST' });
+    const data = await res.json();
+    if (data.success) {
+      showNotification('success', `Schedule state successfully saved (${data.savedCount} subjects).`);
+    } else {
+      showNotification('danger', data.error || 'Failed to save schedule state.');
+    }
+  } catch (err) {
+    showNotification('danger', `Network error while saving: ${err.message}`);
+  }
+}
+
+/**
+ * Handles loading schedule session state from JSON.
+ */
+async function handleLoadState() {
+  try {
+    const res = await fetch('/api/schedule/load', { method: 'POST' });
+    const data = await res.json();
+    if (data.success) {
+      showNotification('success', `Schedule state loaded successfully (${data.totalSubjects} subjects).`);
+      loadYearSchedule(currentYear);
+    } else {
+      showNotification('danger', data.error || 'Failed to load schedule state.');
+    }
+  } catch (err) {
+    showNotification('danger', `Network error while loading: ${err.message}`);
+  }
+}
+
+/**
+ * Handles uploading subjects CSV file.
+ */
+async function handleUploadSubjects() {
+  if (!subjectsFileInput.files || subjectsFileInput.files.length === 0) {
+    subjectsUploadStatus.className = 'upload-status-text error';
+    subjectsUploadStatus.textContent = 'Please choose a subjects .csv file first.';
+    return;
+  }
+
+  const file = subjectsFileInput.files[0];
+  try {
+    const text = await file.text();
+    subjectsUploadStatus.className = 'upload-status-text';
+    subjectsUploadStatus.textContent = 'Uploading subjects CSV...';
+
+    const res = await fetch('/api/upload/subjects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/csv' },
+      body: text
+    });
+    const data = await res.json();
+
+    if (data.success) {
+      subjectsUploadStatus.className = 'upload-status-text success';
+      subjectsUploadStatus.textContent = `✓ Uploaded (${data.recordsCount} courses). Click "Run Auto-Schedule" to apply.`;
+      showNotification('success', `Subjects database updated (${data.recordsCount} courses).`);
+    } else {
+      subjectsUploadStatus.className = 'upload-status-text error';
+      subjectsUploadStatus.textContent = `Upload error: ${data.error}`;
+    }
+  } catch (err) {
+    subjectsUploadStatus.className = 'upload-status-text error';
+    subjectsUploadStatus.textContent = `Upload failed: ${err.message}`;
+  }
+}
+
+/**
+ * Handles uploading teachers CSV file.
+ */
+async function handleUploadTeachers() {
+  if (!teachersFileInput.files || teachersFileInput.files.length === 0) {
+    teachersUploadStatus.className = 'upload-status-text error';
+    teachersUploadStatus.textContent = 'Please choose a teachers .csv file first.';
+    return;
+  }
+
+  const file = teachersFileInput.files[0];
+  try {
+    const text = await file.text();
+    teachersUploadStatus.className = 'upload-status-text';
+    teachersUploadStatus.textContent = 'Uploading teachers CSV...';
+
+    const res = await fetch('/api/upload/teachers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/csv' },
+      body: text
+    });
+    const data = await res.json();
+
+    if (data.success) {
+      teachersUploadStatus.className = 'upload-status-text success';
+      teachersUploadStatus.textContent = `✓ Uploaded (${data.recordsCount} teachers). Click "Run Auto-Schedule" to apply.`;
+      showNotification('success', `Teachers database updated (${data.recordsCount} records).`);
+    } else {
+      teachersUploadStatus.className = 'upload-status-text error';
+      teachersUploadStatus.textContent = `Upload error: ${data.error}`;
+    }
+  } catch (err) {
+    teachersUploadStatus.className = 'upload-status-text error';
+    teachersUploadStatus.textContent = `Upload failed: ${err.message}`;
+  }
+}
+
+/**
+ * Handles submitting a compulsory subject pre-assignment lock.
+ */
+async function handleSubjectLockSubmit(e) {
+  e.preventDefault();
+  const payload = {
+    type: 'subject',
+    courseId: document.getElementById('lockCourseId').value.trim(),
+    section: parseInt(document.getElementById('lockSection').value, 10),
+    yearLevel: parseInt(document.getElementById('lockYearLevel').value, 10),
+    hours: parseInt(document.getElementById('lockHours').value, 10),
+    day: parseInt(document.getElementById('lockDay').value, 10),
+    startTime: parseInt(document.getElementById('lockStartTime').value, 10),
+    room: document.getElementById('lockRoom').value.trim(),
+    teacherId: document.getElementById('lockTeacherId').value.trim() || undefined
+  };
+
+  try {
+    const res = await fetch('/api/preassign/lock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+
+    if (data.success) {
+      showNotification('success', data.message);
+      fetchConstraints();
+      document.getElementById('lockCourseId').value = '';
+    } else {
+      showNotification('danger', `Lock rejected: ${data.error}`);
+    }
+  } catch (err) {
+    showNotification('danger', `Failed to register lock: ${err.message}`);
+  }
+}
+
+/**
+ * Handles submitting a teacher unavailability block.
+ */
+async function handleTeacherBlockSubmit(e) {
+  e.preventDefault();
+  const payload = {
+    type: 'teacher',
+    teacherId: document.getElementById('blockTeacherId').value.trim(),
+    day: parseInt(document.getElementById('blockDay').value, 10),
+    startTime: parseInt(document.getElementById('blockStartTime').value, 10),
+    hours: parseInt(document.getElementById('blockHours').value, 10)
+  };
+
+  try {
+    const res = await fetch('/api/preassign/lock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+
+    if (data.success) {
+      showNotification('success', data.message);
+      fetchConstraints();
+      document.getElementById('blockTeacherId').value = '';
+    } else {
+      showNotification('danger', `Block rejected: ${data.error}`);
+    }
+  } catch (err) {
+    showNotification('danger', `Failed to register block: ${err.message}`);
+  }
+}
+
+/**
+ * Fetches and displays currently registered constraints from the server.
+ */
+async function fetchConstraints() {
+  try {
+    const res = await fetch('/api/preassign/locks');
+    const data = await res.json();
+
+    if (!data.success) return;
+
+    const subjects = data.subjectLocks || [];
+    const teachers = data.teacherBlocks || [];
+    const total = subjects.length + teachers.length;
+
+    if (constraintsCount) constraintsCount.textContent = total;
+
+    if (!activeConstraintsList) return;
+
+    if (total === 0) {
+      activeConstraintsList.innerHTML = '<span class="text-muted">No custom constraints locked.</span>';
+      return;
+    }
+
+    let html = '';
+    subjects.forEach((s) => {
+      const dayName = DAYS[s.day] || `Day ${s.day}`;
+      const timeStr = formatTimeSlot(s.startTime);
+      html += `
+        <span class="constraint-pill subject-pill" title="Locked Compulsory Course">
+          🔒 <strong>${s.courseId}</strong> Sec ${s.section} | Y${s.yearLevel} ${dayName} ${timeStr} (${s.room})
+        </span>
+      `;
+    });
+
+    teachers.forEach((t) => {
+      const dayName = DAYS[t.day] || `Day ${t.day}`;
+      const timeStr = formatTimeSlot(t.startTime);
+      html += `
+        <span class="constraint-pill teacher-pill" title="Blocked Teacher Time">
+          🚫 <strong>${t.teacherId}</strong> | ${dayName} ${timeStr} (${t.hours}h)
+        </span>
+      `;
+    });
+
+    activeConstraintsList.innerHTML = html;
+  } catch (err) {
+    console.error('Failed to fetch constraints:', err);
+  }
+}
+
+/**
+ * Handles clearing all registered constraints.
+ */
+async function handleClearConstraints() {
+  try {
+    const res = await fetch('/api/preassign/clear', { method: 'POST' });
+    const data = await res.json();
+    if (data.success) {
+      showNotification('success', 'All custom constraints cleared.');
+      fetchConstraints();
+    }
+  } catch (err) {
+    showNotification('danger', `Error clearing constraints: ${err.message}`);
+  }
+}

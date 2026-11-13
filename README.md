@@ -15,6 +15,8 @@
 - **🔍 O(log N) Fast BST Search:** ค้นหารายวิชาและดึงข้อมูลทุกเซกชันได้อย่างรวดเร็วด้วย **Binary Search Tree**
 - **⚡ O(1) Secondary Indexing:** ดึงตารางเรียนเฉพาะชั้นปี (ปี 1–4) ออกมาแสดงผลได้ในเวลา $O(1)$ ทันทีผ่าน `scheduleByYear`
 - **🌐 Interactive Web UI:** หน้าเว็บกราฟิก Responsive แสดงตารางเรียนจันทร์–ศุกร์ สลับชั้นปี และรองรับการลากวาง (HTML5 Drag & Drop)
+- **💾 State Persistence & CSV Export:** บันทึกและโหลดสถานะตารางสอนด้วย `BigInt` serialization (`data/saved_schedule.json`) พร้อมส่งออกตารางเรียนเป็นไฟล์ CSV รายปีหรือรวมทุกชั้นปี
+- **🎛️ Advanced Input & Pre-Assignment Controls:** อัปโหลดไฟล์ CSV รายวิชา/อาจารย์ (`subjects.csv` / `teachers.csv`) จากหน้าเว็บโดยตรง พร้อมแผงตั้งค่าล็อควิชาบังคับและบล็อคเวลาอาจารย์ล่วงหน้าเข้าสู่ Bitmask ก่อนกด Auto-Schedule
 
 ---
 
@@ -24,17 +26,17 @@
 
 ```mermaid
 flowchart TD
-    A["1. นำเข้าข้อมูล CSV (Subjects & Teachers)"] -->|สร้าง Node ต่อท้าย O(1)| B["Singly Linked List"]
-    B -->|วิชาบังคับ isLocked = true| C["2. Pre-Assignment & Teacher Blocks"]
-    C -->|เซ็ตบิต 64-bit BigInt| D["Bitmask Timetables (Teacher/Room/Year)"]
-    B -->|วิชาที่เหลือ isLocked = false| E["3. ย้ายลง Array & MRV QuickSort"]
-    E -->|เรียงลำดับ Fail-first| F["4. Recursive Backtracking Solver"]
-    D <-->|Bitwise AND เช็คการชน O(1)| F
-    F -->|ได้ตารางสมบูรณ์| G["5. สร้างดัชนี BST & Secondary Index"]
-    G -->|ค้นหารายวิชา O(log N)| H["BST.search(courseId)"]
-    G -->|ดึงตารางรายชั้นปี O(1)| I["scheduleByYear[yearLevel]"]
-    G -->|Express REST API| J["6. Web Server (src/server.js)"]
-    J <-->|HTML5 Drag & Drop + Post-Tuning| K["7. Interactive Web UI (public/)"]
+    A["1. นำเข้าข้อมูล CSV (Subjects & Teachers)"] -->|"สร้าง Node ต่อท้าย O(1)"| B["Singly Linked List"]
+    B -->|"วิชาบังคับ isLocked = true"| C["2. Pre-Assignment & Teacher Blocks"]
+    C -->|"เซ็ตบิต 64-bit BigInt"| D["Bitmask Timetables (Teacher/Room/Year)"]
+    B -->|"วิชาที่เหลือ isLocked = false"| E["3. ย้ายลง Array & MRV QuickSort"]
+    E -->|"เรียงลำดับ Fail-first"| F["4. Recursive Backtracking Solver"]
+    D <-->|"Bitwise AND เช็คการชน O(1)"| F
+    F -->|"ได้ตารางสมบูรณ์"| G["5. สร้างดัชนี BST & Secondary Index"]
+    G -->|"ค้นหารายวิชา O(log N)"| H["BST.search(courseId)"]
+    G -->|"ดึงตารางรายชั้นปี O(1)"| I["scheduleByYear[yearLevel]"]
+    G -->|"Express REST API"| J["6. Web Server (src/server.js)"]
+    J <-->|"HTML5 Drag & Drop + Post-Tuning"| K["7. Interactive Web UI (public/)"]
 ```
 
 | ขั้นตอน | โครงสร้างข้อมูล / อัลกอริทึม | ความซับซ้อน (Time Complexity) | หน้าที่ |
@@ -46,6 +48,8 @@ flowchart TD
 | **Phase 5: Tuning** | Drag-and-Drop Validation | $O(1)$ | ตรวจสอบความถูกต้องของการย้าย/สลับคาบเรียน พร้อม Rollback |
 | **Phase 6: Index** | Binary Search Tree + Secondary Index | ค้นหา $O(\log N)$, ชั้นปี $O(1)$ | สร้างดัชนีสืบค้นรหัสวิชา และดึงข้อมูลตารางแยกตามชั้นปี |
 | **Phase 7: Web UI** | Express.js + HTML5 Drag & Drop | Real-time | ให้บริการ REST API และหน้าเว็บอินเตอร์แอคทีฟ |
+| **Phase 8: Persistence & Export** | JSON BigInt Serialization + CSV Exporter | $O(N)$ Serialization | บันทึก/กู้คืนสถานะตารางสอน (`BigInt` Safe) และ Export CSV |
+| **Phase 9: Input & Pre-Assign** | CSV Uploader + Pre-Assignment Constraints | $O(1)$ Constraint Check | อัปโหลดฐานข้อมูล CSV ใหม่ และล็อควิชา/อาจารย์ก่อนรันจัดตาราง |
 
 ---
 
@@ -64,12 +68,12 @@ timetable-scheduler-js/
 │   ├── sample_subjects_input_database.csv  # ฐานข้อมูลรายวิชา, ชั้นปี, เซกชัน, และการล็อคเวลา
 │   └── sample_teachers_input_database.csv  # ฐานข้อมูลเงื่อนไขเวลาที่อาจารย์ไม่ว่าง
 ├── public/                               # ไฟล์ส่วนหน้าเว็บ (Frontend UI)
-│   ├── index.html                        # หน้าต่างตารางเรียน, แถบสลับชั้นปี, ช่องค้นหา BST
-│   ├── style.css                         # รูปแบบหน้าเว็บ Responsive & Modern Grid
-│   └── app.js                            # ตรรกะ Frontend: HTML5 Drag & Drop, API Fetching
+│   ├── index.html                        # หน้าต่างตารางเรียน, แถบสลับชั้นปี, ช่องค้นหา BST, โมดัล Constraints
+│   ├── style.css                         # รูปแบบหน้าเว็บ Responsive & Modern Grid & Modal UI
+│   └── app.js                            # ตรรกะ Frontend: Drag & Drop, API Fetching, File Upload & Locks
 ├── src/
 │   ├── index.js                          # Core Entry Point / API Export และ CLI Runner
-│   ├── server.js                         # Express.js REST API Web Server
+│   ├── server.js                         # Express.js REST API Web Server (Upload & Pre-assign endpoints)
 │   ├── models/
 │   │   ├── Subject.js                    # คลาสโมเดล Subject (พร้อมเมธอด .clone())
 │   │   ├── LinkedList.js                 # Singly Linked List และ Node สำหรับการแตก Section
@@ -77,13 +81,16 @@ timetable-scheduler-js/
 │   └── core/
 │       ├── bitmaskHelper.js              # ตรรกะบิตมาสก์ BigInt (อาจารย์, ห้อง, ชั้นปี)
 │       ├── scheduler.js                  # MRV Sorting, Backtracking Solver, และ validateMove
-│       └── csvParser.js                  # Parser อ่านและแปลงไฟล์ CSV รองรับการแตก Section
-└── tests/                                # ชุดทดสอบ Jest (60 Unit Tests ผ่าน 100%)
+│       ├── csvParser.js                  # Parser อ่านและแปลงไฟล์ CSV รองรับการแตก Section
+│       └── exportHelper.js               # CSV Exporter และ State Persistence (BigInt Safe)
+└── tests/                                # ชุดทดสอบ Jest (73 Unit Tests ผ่าน 100%)
     ├── models.test.js                    # ทดสอบ Subject, LinkedList, CSV Parser
     ├── bitmask.test.js                   # ทดสอบ Bitmask, Collision, Pre-blocking
     ├── scheduler.test.js                 # ทดสอบ MRV, Backtracking Solver, validateMove
     ├── bst.test.js                       # ทดสอบ BST Invariant, Search O(log n), Output
-    └── server.test.js                    # ทดสอบ Express REST API Endpoints
+    ├── server.test.js                    # ทดสอบ Express REST API Endpoints
+    ├── export.test.js                    # ทดสอบ CSV Export และ BigInt Save/Load State
+    └── preassign.test.js                 # ทดสอบ Upload CSV, Pre-assign Locks & Conflict Detection
 ```
 
 ---
@@ -122,7 +129,7 @@ npm start
 node src/index.js
 ```
 
-### 4. รัน Unit Tests ทั้งหมด (ครอบคลุม 60 การทดสอบ)
+### 4. รัน Unit Tests ทั้งหมด (ครอบคลุม 73 การทดสอบ)
 ```bash
 npm test
 ```
@@ -132,16 +139,18 @@ npm test
 ## 🧪 ผลลัพธ์การรัน Unit Tests
 
 ```text
+PASS tests/preassign.test.js
+PASS tests/export.test.js
 PASS tests/server.test.js
 PASS tests/scheduler.test.js
 PASS tests/bst.test.js
 PASS tests/models.test.js
 PASS tests/bitmask.test.js
 
-Test Suites: 5 passed, 5 total
-Tests:       60 passed, 60 total
+Test Suites: 7 passed, 7 total
+Tests:       73 passed, 73 total
 Snapshots:   0 total
-Time:        1.325 s
+Time:        1.837 s
 Ran all test suites.
 ```
 

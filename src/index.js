@@ -27,6 +27,11 @@ import {
   validateMove,
   swapSubjects
 } from './core/scheduler.js';
+import {
+  exportScheduleToCSV,
+  saveScheduleState,
+  loadScheduleState
+} from './core/exportHelper.js';
 
 export {
   Subject,
@@ -58,7 +63,10 @@ export {
   prepareSubjects,
   solveSchedule,
   validateMove,
-  swapSubjects
+  swapSubjects,
+  exportScheduleToCSV,
+  saveScheduleState,
+  loadScheduleState
 };
 
 /**
