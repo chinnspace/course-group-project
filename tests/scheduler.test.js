@@ -55,8 +55,8 @@ describe('Phase 3: Sorting and Preparation (MRV Heuristics)', () => {
     const allSubjects = list.toArray();
     const locked = allSubjects.filter((s) => s.isLocked);
 
-    // There should be 6 locked subjects: ENE220 (1), GEN101 (4), ENE490 (1)
-    expect(locked).toHaveLength(6);
+    // There should be 9 locked subjects: GEN101 (4), MTH101 (1), GEN111 (1), ENE220 (1), ENE321 (1), ENE490 (1)
+    expect(locked).toHaveLength(9);
 
     for (const sub of locked) {
       expect(sub.assignedDay).toBe(sub.reqDay);
@@ -95,8 +95,8 @@ describe('Phase 3: Sorting and Preparation (MRV Heuristics)', () => {
     const remaining = prepareSubjects(list);
 
     expect(Array.isArray(remaining)).toBe(true);
-    // Total 11 nodes - 6 locked = 5 remaining
-    expect(remaining).toHaveLength(5);
+    // Total 25 nodes - 9 locked = 16 remaining
+    expect(remaining).toHaveLength(16);
 
     // All collected remaining subjects must have isLocked === false
     for (const sub of remaining) {
@@ -137,9 +137,9 @@ describe('Phase 3: Sorting and Preparation (MRV Heuristics)', () => {
     const none = prepareSubjects(list, ['T_NonExistent']);
     expect(none).toHaveLength(0);
 
-    // 4. Empty targetTeacherIds -> returns all 5 unlocked subjects
+    // 4. Empty targetTeacherIds -> returns all 16 unlocked subjects
     const all = prepareSubjects(list, []);
-    expect(all).toHaveLength(5);
+    expect(all).toHaveLength(16);
   });
 
   test('prepareSubjects skips already-assigned subjects from previous batch (assignedDay !== -1)', () => {
@@ -305,7 +305,7 @@ describe('Phase 4: The Backtracking Algorithm', () => {
     expect(success).toBe(true);
 
     const allSubjects = subjectsList.toArray();
-    expect(allSubjects).toHaveLength(11);
+    expect(allSubjects).toHaveLength(25);
 
     // Verify all subjects have been assigned valid days and times
     for (const sub of allSubjects) {

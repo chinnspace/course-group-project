@@ -298,7 +298,7 @@ describe('Phase 6: Binary Search Tree (BST) & Secondary Indexing', () => {
       bst.insert(sub);
     }
 
-    expect(bst.size).toBe(11);
+    expect(bst.size).toBe(25);
 
     // 4. Verify O(log n) search on BST
     const ene230Node = bst.search('ENE230');
@@ -311,17 +311,19 @@ describe('Phase 6: Binary Search Tree (BST) & Secondary Indexing', () => {
 
     // 5. Verify Secondary Index scheduleByYear O(1)
     const year1Schedule = bst.getScheduleByYear(1);
-    expect(year1Schedule).toHaveLength(4); // GEN101 4 sections
+    expect(year1Schedule).toHaveLength(12); // GEN101(4) + MTH101(1) + GEN111(1) + PHY101(2) + CPE100(2) + GEN201(2)
 
     const year2Schedule = bst.getScheduleByYear(2);
-    // ENE210(2) + ENE220(1) + ENE230(2) = 5
-    expect(year2Schedule).toHaveLength(5);
+    // ENE210(2) + ENE220(1) + ENE230(2) + ENE206(1) = 6
+    expect(year2Schedule).toHaveLength(6);
 
     const year3Schedule = bst.getScheduleByYear(3);
-    expect(year3Schedule).toHaveLength(1); // ENE310
+    // ENE310(1) + ENE321(1) + ENE350(1) + ENE390(1) = 4
+    expect(year3Schedule).toHaveLength(4);
 
     const year4Schedule = bst.getScheduleByYear(4);
-    expect(year4Schedule).toHaveLength(1); // ENE490
+    // ENE490(1) + ENE480(1) + ENE499(1) = 3
+    expect(year4Schedule).toHaveLength(3);
 
     // 6. Verify Secondary Index scheduleByTeacher O(1)
     const wichaiSchedule = bst.getScheduleByTeacher('T_Wichai');

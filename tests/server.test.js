@@ -62,7 +62,7 @@ describe('Phase 7: Web Server and REST API Endpoints', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
-    expect(res.body.totalSubjects).toBe(11);
+    expect(res.body.totalSubjects).toBe(25);
     expect(Array.isArray(res.body.subjects)).toBe(true);
   });
 
@@ -119,12 +119,13 @@ describe('Phase 7: Web Server and REST API Endpoints', () => {
     expect(res.body.success).toBe(true);
     expect(res.body.year).toBe(2);
     expect(Array.isArray(res.body.subjects)).toBe(true);
-    expect(res.body.subjects.length).toBe(5); // ENE210(2) + ENE220(1) + ENE230(2)
+    expect(res.body.subjects.length).toBe(6); // ENE210(2) + ENE220(1) + ENE230(2) + ENE206(1)
 
     const courseIds = res.body.subjects.map((s) => s.courseId);
     expect(courseIds).toContain('ENE210');
     expect(courseIds).toContain('ENE220');
     expect(courseIds).toContain('ENE230');
+    expect(courseIds).toContain('ENE206');
 
     for (const sub of res.body.subjects) {
       expect(sub.assignedDay).not.toBeNull();

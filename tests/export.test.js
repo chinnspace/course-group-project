@@ -161,15 +161,15 @@ describe('Phase 8: State Persistence and File Exporting', () => {
     // 2. Save schedule state
     const result = saveScheduleState(testJsonPath, subjectsList);
     expect(result.success).toBe(true);
-    expect(result.savedCount).toBe(11);
+    expect(result.savedCount).toBe(25);
     expect(fs.existsSync(testJsonPath)).toBe(true);
 
     // 3. Inspect saved JSON content
     const raw = fs.readFileSync(testJsonPath, 'utf-8');
     const parsed = JSON.parse(raw);
 
-    expect(parsed.totalSubjects).toBe(11);
-    expect(parsed.subjects).toHaveLength(11);
+    expect(parsed.totalSubjects).toBe(25);
+    expect(parsed.subjects).toHaveLength(25);
     expect(parsed.bitmasks).toBeDefined();
 
     // Verify BigInts were serialized to strings
@@ -201,7 +201,7 @@ describe('Phase 8: State Persistence and File Exporting', () => {
     // Load from JSON
     const loaded = loadScheduleState(testJsonPath);
     expect(loaded.success).toBe(true);
-    expect(loaded.subjects).toHaveLength(11);
+    expect(loaded.subjects).toHaveLength(25);
 
     // Verify BigInt bitmasks were deserialized back to BigInt
     expect(typeof teacherTimetable['T_Wichai']).toBe('bigint');
@@ -211,7 +211,7 @@ describe('Phase 8: State Persistence and File Exporting', () => {
 
     // Verify reconstructed BST
     expect(loaded.bst).toBeInstanceOf(BST);
-    expect(loaded.bst.size).toBe(11);
+    expect(loaded.bst.size).toBe(25);
 
     // Verify O(log n) BST search on restored BST
     const ene230 = loaded.bst.search('ENE230');
@@ -222,7 +222,7 @@ describe('Phase 8: State Persistence and File Exporting', () => {
 
     // Verify Secondary Index scheduleByYear
     const year2 = loaded.bst.getScheduleByYear(2);
-    expect(year2).toHaveLength(5); // ENE210(2) + ENE220(1) + ENE230(2)
+    expect(year2).toHaveLength(6); // ENE210(2) + ENE220(1) + ENE230(2) + ENE206(1)
   });
 
   test('GET /api/export/csv/:year triggers downloadable CSV response with attachment header', async () => {
@@ -255,7 +255,7 @@ describe('Phase 8: State Persistence and File Exporting', () => {
     const saveRes = await request('POST', '/api/schedule/save', { filePath: testJsonPath });
     expect(saveRes.status).toBe(200);
     expect(saveRes.body.success).toBe(true);
-    expect(saveRes.body.savedCount).toBe(11);
+    expect(saveRes.body.savedCount).toBe(25);
 
     // Reset timetables
     resetTimetables();
@@ -263,11 +263,11 @@ describe('Phase 8: State Persistence and File Exporting', () => {
     const loadRes = await request('POST', '/api/schedule/load', { filePath: testJsonPath });
     expect(loadRes.status).toBe(200);
     expect(loadRes.body.success).toBe(true);
-    expect(loadRes.body.totalSubjects).toBe(11);
+    expect(loadRes.body.totalSubjects).toBe(25);
 
     // Verify year 2 is restored
     const yearRes = await request('GET', '/api/schedule/year/2');
     expect(yearRes.status).toBe(200);
-    expect(yearRes.body.subjects).toHaveLength(5);
+    expect(yearRes.body.subjects).toHaveLength(6);
   });
 });

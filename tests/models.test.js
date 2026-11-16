@@ -171,8 +171,8 @@ describe('Phase 1: CSV Parser', () => {
     const list = parseSubjectsCSV(subjectsPath);
 
     expect(list).toBeInstanceOf(LinkedList);
-    // ENE210(2) + ENE220(1) + ENE230(2) + GEN101(4) + ENE310(1) + ENE490(1) = 11 nodes
-    expect(list.size).toBe(11);
+    // Total 25 section nodes across all courses in sample database
+    expect(list.size).toBe(25);
   });
 
   test('parseSubjectsCSV should clone multiple sections into distinct nodes with section: 1, 2, ...', () => {
@@ -234,7 +234,7 @@ describe('Phase 1: CSV Parser', () => {
     const unavailabilities = parseTeachersCSV(teachersPath);
 
     expect(Array.isArray(unavailabilities)).toBe(true);
-    expect(unavailabilities).toHaveLength(4);
+    expect(unavailabilities).toHaveLength(10);
 
     expect(unavailabilities[0]).toMatchObject({
       teacherId: 'T_Wichai',
@@ -266,6 +266,14 @@ describe('Phase 1: CSV Parser', () => {
       unavailableDay: 1,
       unavailableStartTime: 0,
       unavailableHours: 8
+    });
+
+    expect(unavailabilities[9]).toMatchObject({
+      teacherId: 'T_Piti',
+      teacherName: 'Prof. Dr. Piti',
+      unavailableDay: 2,
+      unavailableStartTime: 0,
+      unavailableHours: 16
     });
   });
 });
