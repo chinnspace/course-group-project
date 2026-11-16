@@ -6,7 +6,6 @@ import { BST, setActiveBST } from '../models/BST.js';
 import {
   resetTimetables,
   teacherTimetable,
-  roomTimetable,
   yearTimetable
 } from './bitmaskHelper.js';
 
@@ -102,7 +101,6 @@ export function exportScheduleToCSV(yearLevel = 'all', scheduleDataSource) {
     'AssignedTime',
     'AssignedTimeFormatted',
     'EndTimeFormatted',
-    'ReqRoom',
     'IsLocked'
   ];
 
@@ -131,7 +129,6 @@ export function exportScheduleToCSV(yearLevel = 'all', scheduleDataSource) {
       escapeCSVField(s.assignedTime !== null ? s.assignedTime : ''),
       escapeCSVField(startTimeFormatted),
       escapeCSVField(endTimeFormatted),
-      escapeCSVField(s.reqRoom),
       escapeCSVField(s.isLocked ? 'true' : 'false')
     ];
 
@@ -147,7 +144,7 @@ export function exportScheduleToCSV(yearLevel = 'all', scheduleDataSource) {
  *
  * @param {string} [filePath='data/saved_schedule.json']
  * @param {LinkedList|Array<Subject>} subjectsList
- * @param {Object} [bitmaskStates] - { teacherTimetable, roomTimetable, yearTimetable }
+ * @param {Object} [bitmaskStates] - { teacherTimetable, yearTimetable }
  * @returns {{ success: boolean, filePath: string, savedCount: number }}
  */
 export function saveScheduleState(
@@ -184,14 +181,12 @@ export function saveScheduleState(
     isLocked: s.isLocked,
     reqDay: s.reqDay,
     reqStartTime: s.reqStartTime,
-    reqRoom: s.reqRoom,
     assignedDay: s.assignedDay,
     assignedTime: s.assignedTime
   }));
 
   // Convert BigInts to strings for JSON compatibility
   const tTimetable = bitmaskStates.teacherTimetable || teacherTimetable;
-  const rTimetable = bitmaskStates.roomTimetable || roomTimetable;
   const yTimetable = bitmaskStates.yearTimetable || yearTimetable;
 
   const serializedTeacherTimetable = {};
@@ -199,23 +194,17 @@ export function saveScheduleState(
     serializedTeacherTimetable[tId] = typeof mask === 'bigint' ? mask.toString() : String(mask);
   }
 
-  const serializedRoomTimetable = {};
-  for (const [rId, mask] of Object.entries(rTimetable)) {
-    serializedRoomTimetable[rId] = typeof mask === 'bigint' ? mask.toString() : String(mask);
-  }
-
   const serializedYearTimetable = Array.from(yTimetable).map((mask) =>
     typeof mask === 'bigint' ? mask.toString() : String(mask)
   );
 
   const payload = {
-    version: '1.0',
+    version: '2.0',
     savedAt: new Date().toISOString(),
     totalSubjects: serializedSubjects.length,
     subjects: serializedSubjects,
     bitmasks: {
       teacherTimetable: serializedTeacherTimetable,
-      roomTimetable: serializedRoomTimetable,
       yearTimetable: serializedYearTimetable
     }
   };
@@ -259,12 +248,6 @@ export function loadScheduleState(filePath = 'data/saved_schedule.json') {
       }
     }
 
-    if (data.bitmasks.roomTimetable) {
-      for (const [rId, maskStr] of Object.entries(data.bitmasks.roomTimetable)) {
-        roomTimetable[rId] = BigInt(maskStr);
-      }
-    }
-
     if (data.bitmasks.yearTimetable && Array.isArray(data.bitmasks.yearTimetable)) {
       for (let i = 0; i < data.bitmasks.yearTimetable.length && i < yearTimetable.length; i++) {
         yearTimetable[i] = BigInt(data.bitmasks.yearTimetable[i]);
@@ -288,7 +271,6 @@ export function loadScheduleState(filePath = 'data/saved_schedule.json') {
       isLocked: s.isLocked,
       reqDay: s.reqDay,
       reqStartTime: s.reqStartTime,
-      reqRoom: s.reqRoom,
       assignedDay: s.assignedDay,
       assignedTime: s.assignedTime
     });

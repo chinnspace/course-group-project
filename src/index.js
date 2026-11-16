@@ -15,18 +15,17 @@ import {
   SLOTS_PER_DAY,
   TOTAL_DAYS,
   teacherTimetable,
-  roomTimetable,
   yearTimetable,
   resetTimetables,
   createSlotMask,
   preBlockTeacherUnavailability,
+  preBlockConstraints,
   checkCollision,
   getCollisionDetails,
   assignSlot,
   removeSlot
 } from './core/bitmaskHelper.js';
 import {
-  isSpecializedRoom,
   getRemainingValidSlotsCount,
   compareMRV,
   quickSort,
@@ -58,16 +57,15 @@ export {
   SLOTS_PER_DAY,
   TOTAL_DAYS,
   teacherTimetable,
-  roomTimetable,
   yearTimetable,
   resetTimetables,
   createSlotMask,
   preBlockTeacherUnavailability,
+  preBlockConstraints,
   checkCollision,
   getCollisionDetails,
   assignSlot,
   removeSlot,
-  isSpecializedRoom,
   getRemainingValidSlotsCount,
   compareMRV,
   quickSort,
@@ -103,7 +101,7 @@ export function runSchedulerPipeline(
   console.log(`   ✓ บันทึกข้อจำกัดเวลาของอาจารย์ ${teachers.length} รายการลงใน Bitmask เรียบร้อย`);
 
   // 3. Parse Subjects into Singly Linked List
-  console.log(`📥 2. อ่านข้อมูลรายวิชาและห้องเรียนจาก: ${subjectsCsvPath}`);
+  console.log(`📥 2. อ่านข้อมูลรายวิชาจาก: ${subjectsCsvPath}`);
   const subjectsList = parseSubjectsCSV(subjectsCsvPath);
   console.log(`   ✓ นำเข้ารายวิชาและแตก Section ลงใน Singly Linked List ทั้งหมด ${subjectsList.size} รายการ`);
 

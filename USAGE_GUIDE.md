@@ -153,7 +153,6 @@ npm test
 | `CourseType` | String | ประเภทวิชา (`Compulsory` = วิชาบังคับ, `Department` = วิชาภาค/วิชาเลือก) | `Department` |
 | `LockDay` | Integer | วันที่ต้องการล็อคเวลา (0=จันทร์..4=ศุกร์, หากไม่ล็อคให้ใส่ `-1`) | `-1` หรือ `2` |
 | `LockStartTime`| Integer | คาบเวลาเริ่มต้นที่ล็อค (0, 4, 8, 12 หรือ `-1` หากไม่ล็อค) | `-1` หรือ `0` |
-| `ReqRoom` | String | ห้องเรียนที่กำหนด (เช่น `N18_Room1`, `ComputerLab`, `Field`) | `N18_Room1` |
 
 > [!IMPORTANT]
 > **กฎสำคัญ (Crucial Rules):**
@@ -182,14 +181,14 @@ npm test
 | `GET` | `/api/schedule/year/:year` | `:year` (1–4) | ดึงตารางเรียนของชั้นปีที่ระบุในระดับ $O(1)$ จาก `scheduleByYear` | `{"success": true, "year": 2, "count": 5, "subjects": [...]}` |
 | `GET` | `/api/schedule/teacher/:teacherId` | `:teacherId` (เช่น `T_Wichai`) | ดึงตารางสอนของอาจารย์ที่ระบุในระดับ $O(1)$ จาก `scheduleByTeacher` | `{"success": true, "teacherId": "T_Wichai", "count": 3, "subjects": [...]}` |
 | `GET` | `/api/teachers` | - | ดึงรายชื่ออาจารย์ทั้งหมดที่มีในระบบพร้อมสถิติคาบไม่ว่าง | `{"success": true, "count": 3, "teachers": [...]}` |
-| `POST` | `/api/schedule/move` | `{"courseId": "ENE210", "section": 1, "newDay": 3, "newStartTime": 0, "newRoom": "N18_Room1"}` | ตรวจสอบและย้ายวิชา (Drag & Drop) หากชนจะคืน Error | `{"success": true, "valid": true}` หรือ `{"success": false, "error": "Teacher Collision"}` |
+| `POST` | `/api/schedule/move` | `{"courseId": "ENE210", "section": 1, "newDay": 3, "newStartTime": 0}` | ตรวจสอบและย้ายวิชา (Drag & Drop) หากชนจะคืน Error | `{"success": true, "valid": true}` หรือ `{"success": false, "error": "Teacher Collision"}` |
 | `GET` | `/api/search/:courseId` | `:courseId` (เช่น `ENE210`) | ค้นหาวิชาและทุกเซกชันผ่าน BST ใน $O(\log N)$ | `{"success": true, "found": true, "courseId": "ENE210", "sections": [...]}` |
 | `GET` | `/api/export/csv/:year` | `:year` (1–4 หรือ `all`) | ดาวน์โหลดตารางเรียนเป็นไฟล์ CSV รายปีหรือรวมทุกปี | คืนค่าเป็น Content-Type: `text/csv` และ Attachment Header |
 | `POST` | `/api/schedule/save` | - | บันทึกสถานะปัจจุบัน (วิชา + Bitmask strings) ลงไฟล์ JSON | `{"success": true, "message": "Saved", "path": "..."}` |
 | `POST` | `/api/schedule/load` | - | กู้คืนสถานะจาก JSON แปลง Bitmask กลับเป็น `BigInt` | `{"success": true, "message": "Loaded", "count": 11}` |
 | `POST` | `/api/upload/subjects` | ไฟล์ CSV (`text/csv`, `json`, multipart) | อัปโหลดฐานข้อมูลรายวิชาใหม่ เขียนทับลง `data/subjects.csv` | `{"success": true, "filename": "subjects.csv", "recordsCount": 11}` |
 | `POST` | `/api/upload/teachers` | ไฟล์ CSV (`text/csv`, `json`, multipart) | อัปโหลดฐานข้อมูลอาจารย์ใหม่ เขียนทับลง `data/teachers.csv` | `{"success": true, "filename": "teachers.csv", "recordsCount": 4}` |
-| `POST` | `/api/preassign/lock` | `{"type": "subject", "courseId": "ENE230", "day": 0, "startTime": 0, "room": "ComputerLab"}` หรือ `{"type": "teacher", "teacherId": "T_Wichai", "day": 1, "startTime": 0, "hours": 4}` | ล็อควิชาบังคับหรือบล็อคเวลาอาจารย์ล่วงหน้าเข้าสู่ Bitmask | `{"success": true, "message": "Course pre-assigned successfully"}` หรือ `{"success": false, "error": "Pre-assignment conflict"}` (409) |
+| `POST` | `/api/preassign/lock` | `{"type": "subject", "courseId": "ENE230", "day": 0, "startTime": 0}` หรือ `{"type": "teacher", "teacherId": "T_Wichai", "day": 1, "startTime": 0, "hours": 4}` | ล็อควิชาบังคับหรือบล็อคเวลาอาจารย์ล่วงหน้าเข้าสู่ Bitmask | `{"success": true, "message": "Course pre-assigned successfully"}` หรือ `{"success": false, "error": "Pre-assignment conflict"}` (409) |
 | `GET` | `/api/preassign/locks` | - | ดูรายการเงื่อนไขล็อควิชาและบล็อคเวลาอาจารย์ที่ลงทะเบียนไว้ | `{"success": true, "subjectLocks": [...], "teacherBlocks": [...]}` |
 | `POST` | `/api/preassign/clear` | - | ล้างเงื่อนไขการล็อคและบล็อคเวลาทั้งหมด | `{"success": true, "message": "All constraints cleared"}` |
 
@@ -276,7 +275,7 @@ if (node) {
   console.log(`พบวิชา: ${node.key}`);
   console.log(`จำนวน Section ทั้งหมด: ${node.subjects.length}`);
   node.subjects.forEach(sec => {
-    console.log(`Section ${sec.section}: วันที่ ${sec.assignedDay} คาบที่ ${sec.assignedTime} ห้อง ${sec.reqRoom}`);
+    console.log(`Section ${sec.section}: วันที่ ${sec.assignedDay} คาบที่ ${sec.assignedTime}`);
   });
 } else {
   console.log('ไม่พบรหัสวิชานี้ในระบบ');
@@ -340,7 +339,7 @@ if (swapResult.success) {
 ### 1. `src/models/Subject.js`
 เก็บข้อมูลรายละเอียดของวิชา 1 รายการ (หรือ 1 Section) ประกอบด้วย:
 - `courseId`, `courseName`, `teacherId`, `section`, `hours`, `yearLevel`, `courseType`
-- `isLocked`, `reqDay`, `reqStartTime`, `reqRoom` (ข้อมูลเงื่อนไขที่กำหนดมา)
+- `isLocked`, `reqDay`, `reqStartTime` (ข้อมูลเงื่อนไขที่กำหนดมา)
 - `assignedDay`, `assignedTime` (ผลลัพธ์วันที่และเวลาที่ระบบจัดให้)
 - เมธอด `.clone(overrides)` สำหรับโคลนเพื่อสร้าง Section ใหม่
 
@@ -353,19 +352,17 @@ Singly Linked List พร้อม Node:
 ### 3. `src/core/bitmaskHelper.js`
 แกนกลางของการตรวจสอบการชนด้วยเทคนิค Bitmasking:
 - **ขนาดตาราง 64 บิตขึ้นไปด้วย `BigInt`**: แต่ละสัปดาห์แบ่งเป็น 5 วัน (วันละ 16 ช่องเวลา) โดยช่องเวลาที่ตำแหน่ง `(day, slot)` จะตรงกับบิต `day * 16 + slot`
-- **ตารางสถานะ 3 ชุด**:
+- **ตารางสถานะ 2 มิติ (2D Timetables)**:
   - `teacherTimetable`: Hash Map บันทึกเวลาที่อาจารย์แต่ละท่านไม่ว่างหรือติดสอน
-  - `roomTimetable`: Hash Map บันทึกเวลาที่ห้องแต่ละห้องถูกใช้งาน
   - `yearTimetable`: Array ขนาด 5 ช่อง (Index 1-4) บันทึกเวลาที่นักศึกษาชั้นปีนั้นๆ มีเรียน
-- **`checkCollision(teacherId, roomId, yearLevel, slotMask)`**: รวมบิต `(tMask | rMask | yMask) & slotMask !== 0n` ใน $O(1)$ เพื่อเช็คว่าชนหรือไม่
+- **`checkCollision(teacherId, yearLevel, slotMask)`**: รวมบิต `(tMask | yMask) & slotMask !== 0n` ใน $O(1)$ เพื่อเช็คว่าชนหรือไม่
 - **`assignSlot` & `removeSlot`**: ใช้ Bitwise OR (`|`) ในการจอง และ Bitwise AND NOT (`& ~`) ในการปลดล็อคย้อนสถานะตอน Backtrack
 
 ### 4. `src/core/scheduler.js`
 - **`prepareSubjects(linkedList, targetTeacherIds = [])`**: วนลูป Singly Linked List ถ้าเป็นวิชาบังคับที่ล็อคเวลาไว้ (`isLocked === true`) จะทำการจองบิตทันที กรองวิชาที่เคยถูกจัดไปแล้วในรอบก่อนหน้าออก (`assignedDay !== -1`) และกรองเฉพาะอาจารย์ตาม `targetTeacherIds` (ถ้ามีการระบุ) ส่วนวิชาที่เหลือจะโอนย้ายลง Array แล้วจัดเรียงด้วย MRV QuickSort
 - **`compareMRV(a, b)`**: เรียงวิชาที่จัดยากที่สุดก่อน (Fail-First Principle):
   1. วิชาที่ชั่วโมงยาวกว่าจัดก่อน (`b.hours - a.hours`)
-  2. วิชาที่ต้องใช้ห้องแล็บเฉพาะ (`ComputerLab`, `MicroLab`, `Field`) จัดก่อนห้องบรรยายทั่วไป
-  3. วิชาที่มีจำนวนช่องเวลาว่างเหลืออยู่น้อยกว่า (MRV) จัดก่อน
+  2. วิชาที่มีจำนวนช่องเวลาว่างเหลืออยู่น้อยกว่า (MRV) จัดก่อน
 - **`solveSchedule(subjectsArray)`**: Recursive Backtracking Algorithm ทดลองวางทีละวิชา หากเจอทางตันจะถอยกลับ (Backtrack) ลบการจองบิต และลองช่องเวลาถัดไป
 - **`validateMove` & `swapSubjects`**: สำหรับระบบ Manual UI Drag & Drop ตรวจสอบการชนล่วงหน้าและ Rollback ทันทีหากชน
 

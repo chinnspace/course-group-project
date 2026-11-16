@@ -573,14 +573,35 @@ body {
 .timetable-scroll-area {
   overflow-x: auto;
   min-width: 100%;
+  padding-bottom: 0.5rem;
 }
 
 .timetable-grid {
-  display: grid;
-  grid-template-columns: 110px repeat(16, minmax(85px, 1fr));
-  min-width: 1470px;
+  width: 100%;
+  min-width: 1870px;
+}
+
+.timetable-table {
+  width: 100%;
+  min-width: 1870px;
+  border-collapse: separate;
+  border-spacing: 1px;
   background-color: var(--border-color);
-  gap: 1px;
+  table-layout: fixed;
+}
+
+/* Day label column width */
+.timetable-table th.grid-header-corner,
+.timetable-table th.grid-day-label {
+  width: 110px;
+  min-width: 110px;
+  max-width: 110px;
+}
+
+/* 16 slot column headers */
+.timetable-table th.grid-header-slot {
+  width: 110px;
+  min-width: 110px;
 }
 
 /* Grid Headers */
@@ -599,7 +620,7 @@ body {
 
 .grid-header-slot {
   background-color: #f8fafc;
-  padding: 0.6rem 0.25rem;
+  padding: 0.6rem 0.35rem;
   text-align: center;
   font-weight: 600;
   font-size: 0.75rem;
@@ -610,8 +631,10 @@ body {
 .grid-header-slot .slot-hour {
   font-family: 'Fira Code', monospace;
   font-size: 0.75rem;
+  font-weight: 600;
   color: var(--text-main);
   display: block;
+  white-space: nowrap;
 }
 
 .grid-header-slot .slot-label {
@@ -622,11 +645,8 @@ body {
 /* Day Row Labels */
 .grid-day-label {
   background-color: #f8fafc;
-  padding: 1rem 0.75rem;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
+  padding: 0.75rem 0.5rem;
+  text-align: center;
   font-weight: 700;
   font-size: 0.85rem;
   color: var(--text-main);
@@ -634,9 +654,11 @@ body {
   left: 0;
   z-index: 10;
   border-right: 1px solid var(--border-color);
+  vertical-align: middle;
 }
 
 .grid-day-label .day-sub {
+  display: block;
   font-size: 0.7rem;
   font-weight: 500;
   color: var(--text-muted);
@@ -645,9 +667,18 @@ body {
 /* Empty Cell / Slot Drop Area */
 .grid-slot-cell {
   background-color: #ffffff;
-  min-height: 85px;
+  min-height: 90px;
+  height: 90px;
+  min-width: 110px;
+  padding: 4px;
+  vertical-align: top;
   position: relative;
   transition: background-color 0.15s ease;
+  box-sizing: border-box;
+}
+
+.grid-slot-cell.occupied {
+  background-color: #f8fafc;
 }
 
 .grid-slot-cell.drag-over {
@@ -658,37 +689,46 @@ body {
 
 /* Course Card (Spanning Cell) */
 .course-card {
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 4px;
-  right: 4px;
+  width: 100%;
+  min-height: 82px;
   border-radius: var(--radius-sm);
-  padding: 0.5rem;
+  padding: 0.5rem 0.6rem;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   box-shadow: var(--shadow-sm);
   cursor: grab;
   user-select: none;
-  z-index: 5;
   transition: transform 0.15s ease, box-shadow 0.15s ease;
-  overflow: hidden;
+  overflow: visible;
+  white-space: normal;
+  word-break: break-word;
+  box-sizing: border-box;
 }
 
-.course-card:hover {
+.course-card:hover:not(.is-locked) {
   transform: translateY(-2px);
   box-shadow: var(--shadow-md);
   z-index: 8;
 }
 
-.course-card:active {
+.course-card:active:not(.is-locked) {
   cursor: grabbing;
 }
 
 .course-card.is-dragging {
   opacity: 0.4;
   transform: scale(0.97);
+}
+
+/* Prevent Dragging Locked Subjects (Yellow Cards) */
+.course-card.is-locked {
+  cursor: not-allowed !important;
+}
+
+.course-card.is-locked:hover {
+  transform: none;
+  box-shadow: var(--shadow-sm);
 }
 
 /* Compulsory Style */
@@ -708,51 +748,72 @@ body {
 .card-top {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.2rem;
+}
+
+.card-id-wrapper {
+  display: flex;
+  align-items: center;
   gap: 0.25rem;
+}
+
+.lock-indicator {
+  font-size: 0.8rem;
+  line-height: 1;
+  display: inline-block;
 }
 
 .course-id {
   font-weight: 700;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   letter-spacing: -0.01em;
 }
 
 .section-tag {
   font-size: 0.7rem;
   font-weight: 600;
-  padding: 0.1rem 0.35rem;
+  padding: 0.1rem 0.4rem;
   border-radius: var(--radius-sm);
-  background-color: rgba(255, 255, 255, 0.7);
+  background-color: rgba(255, 255, 255, 0.8);
+  white-space: nowrap;
 }
 
 .course-name {
-  font-size: 0.75rem;
+  font-size: 0.8rem;
   font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin: 0.15rem 0;
+  white-space: normal;
+  word-break: break-word;
+  overflow: visible;
+  margin: 0.2rem 0;
+  line-height: 1.3;
 }
 
 .card-bottom {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.7rem;
-  font-family: 'Fira Code', monospace;
-  opacity: 0.9;
-  border-top: 1px dashed rgba(0, 0, 0, 0.1);
-  padding-top: 0.25rem;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  font-size: 0.72rem;
+  opacity: 0.95;
+  border-top: 1px dashed rgba(0, 0, 0, 0.12);
+  padding-top: 0.3rem;
   margin-top: 0.25rem;
 }
 
-.room-info {
+.time-info {
+  font-family: 'Fira Code', monospace;
+  font-size: 0.72rem;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .teacher-info {
-  color: inherit;
+  font-size: 0.72rem;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 /* ==========================================================================

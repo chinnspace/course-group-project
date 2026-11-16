@@ -100,8 +100,8 @@ describe('Phase 9: Advanced UI Controls - File Upload & Pre-Assignment Endpoints
     expect(invalidRes.body.success).toBe(false);
 
     // 2. Valid payload via text/csv
-    const validCSV = `CourseID,CourseName,TeacherID,Hours,Sections,YearLevel,CourseType,LockDay,LockStartTime,ReqRoom
-ENE999,Capstone Design,T_Chao,3,1,4,Department,-1,-1,N18_Room1`;
+    const validCSV = `CourseID,CourseName,TeacherID,Hours,Sections,YearLevel,CourseType,LockDay,LockStartTime
+ENE999,Capstone Design,T_Chao,3,1,4,Department,-1,-1`;
 
     const validRes = await request('POST', '/api/upload/subjects', validCSV, {
       'content-type': 'text/csv'
@@ -132,7 +132,6 @@ T_Chao,Dr. Chao,0,0,4`;
       section: 1,
       day: 0,
       startTime: 0,
-      room: 'ComputerLab',
       hours: 3,
       yearLevel: 2,
       teacherId: 'T_Mana'
@@ -149,7 +148,6 @@ T_Chao,Dr. Chao,0,0,4`;
       section: 1,
       day: 0,
       startTime: 0,
-      room: 'N18_Room1',
       hours: 3,
       yearLevel: 2,
       teacherId: 'T_Wichai'
@@ -202,14 +200,13 @@ T_Chao,Dr. Chao,0,0,4`;
   test('Pre-assigned subject is strictly preserved during executeAutoSchedule', async () => {
     await request('POST', '/api/preassign/clear');
 
-    // Pre-assign ENE220 (Year 2) to Day 4 (Friday) Slot 0 in MicroLab
+    // Pre-assign ENE220 (Year 2) to Day 4 (Friday) Slot 0
     await request('POST', '/api/preassign/lock', {
       type: 'subject',
       courseId: 'ENE220',
       section: 1,
       day: 4,
       startTime: 0,
-      room: 'MicroLab',
       hours: 3,
       yearLevel: 2,
       teacherId: 'T_Somchai'

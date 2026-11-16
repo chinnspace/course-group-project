@@ -13,7 +13,6 @@ export class Subject {
    * @param {boolean} [isLocked=false]
    * @param {number} [reqDay=-1]
    * @param {number} [reqStartTime=-1]
-   * @param {string} [reqRoom='']
    * @param {number|null} [assignedDay=null]
    * @param {number|null} [assignedTime=null]
    */
@@ -28,14 +27,13 @@ export class Subject {
     isLocked = false,
     reqDay = -1,
     reqStartTime = -1,
-    reqRoom = '',
     assignedDay = null,
     assignedTime = null
   ) {
     if (typeof params === 'object' && params !== null) {
-      this.courseId = params.courseId ?? '';
-      this.courseName = params.courseName ?? '';
-      this.teacherId = params.teacherId ?? '';
+      this.courseId = params.courseId !== undefined && params.courseId !== null ? String(params.courseId).trim() : '';
+      this.courseName = params.courseName !== undefined && params.courseName !== null ? String(params.courseName).trim() : '';
+      this.teacherId = params.teacherId !== undefined && params.teacherId !== null ? String(params.teacherId).trim() : '';
       this.section = params.section !== undefined ? Number(params.section) : 1;
       this.hours = params.hours !== undefined ? Number(params.hours) : 0;
       this.yearLevel = params.yearLevel !== undefined ? Number(params.yearLevel) : 1;
@@ -43,13 +41,12 @@ export class Subject {
       this.isLocked = Boolean(params.isLocked);
       this.reqDay = params.reqDay !== undefined ? Number(params.reqDay) : -1;
       this.reqStartTime = params.reqStartTime !== undefined ? Number(params.reqStartTime) : -1;
-      this.reqRoom = params.reqRoom ?? '';
       this.assignedDay = params.assignedDay !== undefined && params.assignedDay !== null ? Number(params.assignedDay) : null;
       this.assignedTime = params.assignedTime !== undefined && params.assignedTime !== null ? Number(params.assignedTime) : null;
     } else {
-      this.courseId = params ?? '';
-      this.courseName = courseName ?? '';
-      this.teacherId = teacherId ?? '';
+      this.courseId = params !== undefined && params !== null ? String(params).trim() : '';
+      this.courseName = courseName !== undefined && courseName !== null ? String(courseName).trim() : '';
+      this.teacherId = teacherId !== undefined && teacherId !== null ? String(teacherId).trim() : '';
       this.section = section !== undefined ? Number(section) : 1;
       this.hours = hours !== undefined ? Number(hours) : 0;
       this.yearLevel = yearLevel !== undefined ? Number(yearLevel) : 1;
@@ -57,7 +54,6 @@ export class Subject {
       this.isLocked = Boolean(isLocked);
       this.reqDay = reqDay !== undefined ? Number(reqDay) : -1;
       this.reqStartTime = reqStartTime !== undefined ? Number(reqStartTime) : -1;
-      this.reqRoom = reqRoom ?? '';
       this.assignedDay = assignedDay !== undefined && assignedDay !== null ? Number(assignedDay) : null;
       this.assignedTime = assignedTime !== undefined && assignedTime !== null ? Number(assignedTime) : null;
     }
@@ -80,7 +76,6 @@ export class Subject {
       isLocked: this.isLocked,
       reqDay: this.reqDay,
       reqStartTime: this.reqStartTime,
-      reqRoom: this.reqRoom,
       assignedDay: this.assignedDay,
       assignedTime: this.assignedTime,
       ...overrides

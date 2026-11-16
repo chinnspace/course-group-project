@@ -8,7 +8,6 @@ import {
   resetTimetables,
   preBlockTeacherUnavailability,
   teacherTimetable,
-  roomTimetable,
   yearTimetable,
   createSlotMask
 } from '../src/core/bitmaskHelper.js';
@@ -91,7 +90,6 @@ describe('Phase 8: State Persistence and File Exporting', () => {
       courseType: 'Department',
       assignedDay: 0,
       assignedTime: 8,
-      reqRoom: 'N18_Room1',
       isLocked: false
     });
 
@@ -105,7 +103,6 @@ describe('Phase 8: State Persistence and File Exporting', () => {
       courseType: 'Compulsory',
       assignedDay: 2,
       assignedTime: 0,
-      reqRoom: 'N18_Room2',
       isLocked: true
     });
 

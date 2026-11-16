@@ -1,18 +1,18 @@
-CourseID,CourseName,TeacherID,Hours,Sections,YearLevel,CourseType,LockDay,LockStartTime,ReqRoom
-GEN101,Physical Education,T_Mana,2,4,1,Compulsory,4,12,Field
-MTH101,Calculus I,T_Kanda,3,1,1,Compulsory,0,0,CB2_Room101
-GEN111,Ethics & Society,T_Anong,2,1,1,Compulsory,1,4,Auditorium
-PHY101,Physics Laboratory,T_Chao,3,2,1,Department,-1,-1,PhysicsLab
-CPE100,Computer Programming,T_Prasert,4,2,1,Department,-1,-1,ComputerLab
-GEN201,English for Engineers,T_Anong,2,2,1,Department,-1,-1,N18_Room3
-ENE210,Discrete Mathematics,T_Wichai,3,2,2,Department,-1,-1,N18_Room1
-ENE220,Communication Systems I,T_Sompong,3,1,2,Compulsory,2,0,N18_Room2
-ENE230,Data Structures & Algorithms,T_Sompong,3,2,2,Department,-1,-1,ComputerLab
-ENE206,Electric Circuits & Electronics,T_Nattapon,4,1,2,Department,-1,-1,ElectronicsLab
-ENE310,Microcontrollers,T_Wichai,3,1,3,Department,-1,-1,MicroLab
-ENE321,Control Systems Engineering,T_Nattapon,3,1,3,Compulsory,3,0,N18_Room2
-ENE350,Digital Signal Processing,T_Kanda,3,1,3,Department,-1,-1,N18_Room3
-ENE390,Junior Engineering Seminar,T_Piti,1,1,3,Department,-1,-1,N18_Room1
-ENE490,Senior Project Seminar,T_Sompong,2,1,4,Compulsory,4,4,N18_Room1
-ENE480,Applied AI & Machine Learning,T_Prasert,3,1,4,Department,-1,-1,ComputerLab
-ENE499,Senior Capstone Design Project,T_Chao,4,1,4,Department,-1,-1,N18_Room1
+CourseID,CourseName,TeacherID,Hours,Sections,YearLevel,CourseType,LockDay,LockStartTime
+GEN101,Physical Education,T_Mana,2,4,1,Compulsory,4,12
+MTH101,Calculus I,T_Kanda,3,1,1,Compulsory,0,0
+GEN111,Ethics & Society,T_Anong,2,1,1,Compulsory,1,4
+PHY101,Physics Laboratory,T_Chao,3,2,1,Department,-1,-1
+CPE100,Computer Programming,T_Prasert,4,2,1,Department,-1,-1
+GEN201,English for Engineers,T_Anong,2,2,1,Department,-1,-1
+ENE210,Discrete Mathematics,T_Wichai,3,2,2,Department,-1,-1
+ENE220,Communication Systems I,T_Sompong,3,1,2,Compulsory,2,0
+ENE230,Data Structures & Algorithms,T_Sompong,3,2,2,Department,-1,-1
+ENE206,Electric Circuits & Electronics,T_Nattapon,4,1,2,Department,-1,-1
+ENE310,Microcontrollers,T_Wichai,3,1,3,Department,-1,-1
+ENE321,Control Systems Engineering,T_Nattapon,3,1,3,Compulsory,3,0
+ENE350,Digital Signal Processing,T_Kanda,3,1,3,Department,-1,-1
+ENE390,Junior Engineering Seminar,T_Piti,1,1,3,Department,-1,-1
+ENE490,Senior Project Seminar,T_Sompong,2,1,4,Compulsory,4,4
+ENE480,Applied AI & Machine Learning,T_Prasert,3,1,4,Department,-1,-1
+ENE499,Senior Capstone Design Project,T_Chao,4,1,4,Department,-1,-1

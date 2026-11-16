@@ -2,7 +2,6 @@ import {
   SLOTS_PER_DAY,
   TOTAL_DAYS,
   teacherTimetable,
-  roomTimetable,
   yearTimetable,
   resetTimetables,
   createSlotMask,
@@ -42,13 +41,11 @@ describe('Phase 2: Bitmask Helper & Slot Masks', () => {
 
   test('resetTimetables should clear all global timetables', () => {
     teacherTimetable['T_Wichai'] = 15n;
-    roomTimetable['Room_1'] = 7n;
     yearTimetable[1] = 3n;
 
     resetTimetables();
 
     expect(teacherTimetable['T_Wichai']).toBeUndefined();
-    expect(roomTimetable['Room_1']).toBeUndefined();
     expect(yearTimetable[1]).toBe(0n);
     expect(yearTimetable.every((y) => y === 0n)).toBe(true);
   });
@@ -102,7 +99,7 @@ describe('Phase 2: Teacher Pre-blocking', () => {
   });
 });
 
-describe('Phase 2: Collision Detection', () => {
+describe('Phase 2: 2D Collision Detection', () => {
   beforeEach(() => {
     resetTimetables();
   });
@@ -113,20 +110,8 @@ describe('Phase 2: Collision Detection', () => {
     const collidingSlot = createSlotMask(4, 2, 2);
     const freeSlot = createSlotMask(4, 4, 2);
 
-    expect(checkCollision('T_Wichai', 'Room_1', 2, collidingSlot)).toBe(true);
-    expect(checkCollision('T_Wichai', 'Room_1', 2, freeSlot)).toBe(false);
-  });
-
-  test('checkCollision returns true on room collision', () => {
-    roomTimetable['ComputerLab'] = createSlotMask(1, 4, 3);
-
-    const collidingSlot = createSlotMask(1, 5, 2);
-    const freeSlot = createSlotMask(1, 0, 3);
-
-    expect(checkCollision('T_Free', 'ComputerLab', 1, collidingSlot)).toBe(true);
-    expect(checkCollision('T_Free', 'ComputerLab', 1, freeSlot)).toBe(false);
-    // Same slot in a different free room has no collision
-    expect(checkCollision('T_Free', 'Room_Other', 1, collidingSlot)).toBe(false);
+    expect(checkCollision('T_Wichai', 2, collidingSlot)).toBe(true);
+    expect(checkCollision('T_Wichai', 2, freeSlot)).toBe(false);
   });
 
   test('checkCollision returns true on yearLevel collision', () => {
@@ -136,48 +121,44 @@ describe('Phase 2: Collision Detection', () => {
     const freeSlot = createSlotMask(2, 4, 3);
 
     // Year 2 has collision
-    expect(checkCollision('T_Free', 'Room_Free', 2, collidingSlot)).toBe(true);
+    expect(checkCollision('T_Free', 2, collidingSlot)).toBe(true);
     // Year 3 does not collide at the same slot
-    expect(checkCollision('T_Free', 'Room_Free', 3, collidingSlot)).toBe(false);
+    expect(checkCollision('T_Free', 3, collidingSlot)).toBe(false);
     // Year 2 is free at another slot
-    expect(checkCollision('T_Free', 'Room_Free', 2, freeSlot)).toBe(false);
+    expect(checkCollision('T_Free', 2, freeSlot)).toBe(false);
   });
 
-  test('checkCollision returns false when all 3 timetables are free', () => {
+  test('checkCollision returns false when both teacher and year timetables are free', () => {
     const slot = createSlotMask(3, 0, 3);
-    expect(checkCollision('T_Unassigned', 'Room_Clean', 1, slot)).toBe(false);
+    expect(checkCollision('T_Unassigned', 1, slot)).toBe(false);
   });
 
-  test('getCollisionDetails correctly identifies collision type', () => {
+  test('getCollisionDetails correctly identifies collision type (2D)', () => {
     teacherTimetable['T1'] = createSlotMask(0, 0, 2);
-    roomTimetable['R1'] = createSlotMask(1, 0, 2);
     yearTimetable[2] = createSlotMask(2, 0, 2);
 
-    expect(getCollisionDetails('T1', 'R2', 1, createSlotMask(0, 1, 1))).toBe('Teacher Collision');
-    expect(getCollisionDetails('T2', 'R1', 1, createSlotMask(1, 1, 1))).toBe('Room Collision');
-    expect(getCollisionDetails('T2', 'R2', 2, createSlotMask(2, 1, 1))).toBe('Year Collision');
-    expect(getCollisionDetails('T2', 'R2', 1, createSlotMask(3, 0, 2))).toBeNull();
+    expect(getCollisionDetails('T1', 1, createSlotMask(0, 1, 1))).toBe('Teacher Collision');
+    expect(getCollisionDetails('T2', 2, createSlotMask(2, 1, 1))).toBe('Year Collision');
+    expect(getCollisionDetails('T2', 1, createSlotMask(3, 0, 2))).toBeNull();
   });
 });
 
-describe('Phase 2: Slot Assignment & Backtracking Support', () => {
+describe('Phase 2: Slot Assignment & Backtracking Support (2D)', () => {
   beforeEach(() => {
     resetTimetables();
   });
 
-  test('assignSlot updates teacher, room, and year timetables', () => {
+  test('assignSlot updates teacher and year timetables', () => {
     const slotMask = createSlotMask(2, 0, 3);
 
-    assignSlot('T_Sompong', 'N18_Room2', 2, slotMask);
+    assignSlot('T_Sompong', 2, slotMask);
 
     expect(teacherTimetable['T_Sompong']).toBe(slotMask);
-    expect(roomTimetable['N18_Room2']).toBe(slotMask);
     expect(yearTimetable[2]).toBe(slotMask);
 
-    // Collision should now trigger for all 3
-    expect(checkCollision('T_Sompong', 'OtherRoom', 1, slotMask)).toBe(true);
-    expect(checkCollision('OtherTeacher', 'N18_Room2', 1, slotMask)).toBe(true);
-    expect(checkCollision('OtherTeacher', 'OtherRoom', 2, slotMask)).toBe(true);
+    // Collision should now trigger for both
+    expect(checkCollision('T_Sompong', 1, slotMask)).toBe(true);
+    expect(checkCollision('OtherTeacher', 2, slotMask)).toBe(true);
   });
 
   test('assignSlot accepts Subject instance directly', () => {
@@ -185,7 +166,6 @@ describe('Phase 2: Slot Assignment & Backtracking Support', () => {
       courseId: 'ENE220',
       courseName: 'Communication Systems I',
       teacherId: 'T_Sompong',
-      reqRoom: 'N18_Room2',
       yearLevel: 2
     });
 
@@ -193,29 +173,27 @@ describe('Phase 2: Slot Assignment & Backtracking Support', () => {
     assignSlot(subject, slotMask);
 
     expect(teacherTimetable['T_Sompong']).toBe(slotMask);
-    expect(roomTimetable['N18_Room2']).toBe(slotMask);
     expect(yearTimetable[2]).toBe(slotMask);
   });
 
-  test('removeSlot clears the mask from all 3 timetables for backtracking', () => {
+  test('removeSlot clears the mask from teacher and year timetables for backtracking', () => {
     const slot1 = createSlotMask(2, 0, 3);
     const slot2 = createSlotMask(2, 4, 3);
 
-    assignSlot('T_Sompong', 'N18_Room2', 2, slot1);
-    assignSlot('T_Sompong', 'N18_Room2', 2, slot2);
+    assignSlot('T_Sompong', 2, slot1);
+    assignSlot('T_Sompong', 2, slot2);
 
     expect(teacherTimetable['T_Sompong']).toBe(slot1 | slot2);
 
     // Remove slot2 (backtrack)
-    removeSlot('T_Sompong', 'N18_Room2', 2, slot2);
+    removeSlot('T_Sompong', 2, slot2);
 
     expect(teacherTimetable['T_Sompong']).toBe(slot1);
-    expect(roomTimetable['N18_Room2']).toBe(slot1);
     expect(yearTimetable[2]).toBe(slot1);
 
     // slot2 should now be collision-free
-    expect(checkCollision('T_Sompong', 'N18_Room2', 2, slot2)).toBe(false);
+    expect(checkCollision('T_Sompong', 2, slot2)).toBe(false);
     // slot1 should still collide
-    expect(checkCollision('T_Sompong', 'N18_Room2', 2, slot1)).toBe(true);
+    expect(checkCollision('T_Sompong', 2, slot1)).toBe(true);
   });
 });

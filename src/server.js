@@ -13,7 +13,6 @@ import {
   checkCollision,
   getCollisionDetails,
   teacherTimetable,
-  roomTimetable,
   yearTimetable,
   assignSlot
 } from './core/bitmaskHelper.js';
@@ -178,7 +177,6 @@ export function executeAutoSchedule(arg1 = null, arg2 = null, arg3 = {}) {
           subject.reqStartTime = Number(lock.startTime);
           subject.assignedDay = Number(lock.day);
           subject.assignedTime = Number(lock.startTime);
-          if (lock.room) subject.reqRoom = lock.room;
           if (lock.teacherId) subject.teacherId = lock.teacherId;
           matched = true;
         }
@@ -196,8 +194,7 @@ export function executeAutoSchedule(arg1 = null, arg2 = null, arg3 = {}) {
           courseType: 'Compulsory',
           isLocked: true,
           reqDay: Number(lock.day),
-          reqStartTime: Number(lock.startTime),
-          reqRoom: lock.room || 'N18_Room1'
+          reqStartTime: Number(lock.startTime)
         });
         newSub.assignedDay = Number(lock.day);
         newSub.assignedTime = Number(lock.startTime);
@@ -274,7 +271,6 @@ app.post('/api/schedule/auto', (req, res) => {
             yearLevel: s.yearLevel,
             courseType: s.courseType,
             isLocked: s.isLocked,
-            reqRoom: s.reqRoom,
             assignedDay: s.assignedDay,
             assignedTime: s.assignedTime
           });
@@ -330,7 +326,6 @@ app.get('/api/schedule/year/:year', (req, res) => {
         yearLevel: s.yearLevel,
         courseType: s.courseType,
         isLocked: s.isLocked,
-        reqRoom: s.reqRoom,
         assignedDay: s.assignedDay,
         assignedTime: s.assignedTime
       }))
@@ -376,7 +371,6 @@ app.get('/api/schedule/teacher/:teacherId', (req, res) => {
         yearLevel: s.yearLevel,
         courseType: s.courseType,
         isLocked: s.isLocked,
-        reqRoom: s.reqRoom,
         assignedDay: s.assignedDay,
         assignedTime: s.assignedTime
       }))
@@ -456,12 +450,12 @@ app.get('/api/teachers', (req, res) => {
 
 /**
  * POST /api/schedule/move
- * Receives { courseId, section, newDay, newStartTime, newRoom },
+ * Receives { courseId, section, newDay, newStartTime },
  * looks up the subject, calls validateMove(), and returns success or the collision error.
  */
 app.post('/api/schedule/move', (req, res) => {
   try {
-    const { courseId, section = 1, newDay, newStartTime, newRoom } = req.body;
+    const { courseId, section = 1, newDay, newStartTime } = req.body;
 
     if (!courseId || newDay === undefined || newStartTime === undefined) {
       return res.status(400).json({
@@ -496,8 +490,7 @@ app.post('/api/schedule/move', (req, res) => {
     const moveResult = validateMove(
       subject,
       parseInt(newDay, 10),
-      parseInt(newStartTime, 10),
-      newRoom
+      parseInt(newStartTime, 10)
     );
 
     if (!moveResult.success) {
@@ -523,7 +516,6 @@ app.post('/api/schedule/move', (req, res) => {
         yearLevel: subject.yearLevel,
         courseType: subject.courseType,
         isLocked: subject.isLocked,
-        reqRoom: subject.reqRoom,
         assignedDay: subject.assignedDay,
         assignedTime: subject.assignedTime
       }
@@ -571,7 +563,6 @@ app.get('/api/search/:courseId', (req, res) => {
         yearLevel: s.yearLevel,
         courseType: s.courseType,
         isLocked: s.isLocked,
-        reqRoom: s.reqRoom,
         assignedDay: s.assignedDay,
         assignedTime: s.assignedTime
       }))
@@ -785,7 +776,7 @@ app.get('/api/upload/status', (req, res) => {
 
 /**
  * POST /api/preassign/lock
- * Allows locking a compulsory subject to a specific day/time/room
+ * Allows locking a compulsory subject to a specific day/time
  * or adding a teacher unavailability block prior to clicking auto-schedule.
  */
 app.post('/api/preassign/lock', (req, res) => {
@@ -797,7 +788,6 @@ app.post('/api/preassign/lock', (req, res) => {
       section,
       day,
       startTime,
-      room,
       hours,
       yearLevel,
       teacherId,
@@ -880,7 +870,6 @@ app.post('/api/preassign/lock', (req, res) => {
       }
 
       const targetSection = section !== undefined ? parseInt(section, 10) : 1;
-      const targetRoom = room || 'N18_Room1';
       const targetHours = hours ? parseInt(hours, 10) : 3;
       const targetYear = yearLevel ? parseInt(yearLevel, 10) : 1;
 
@@ -890,7 +879,6 @@ app.post('/api/preassign/lock', (req, res) => {
         section: targetSection,
         day: lockDay,
         startTime: lockStartTime,
-        room: targetRoom,
         hours: targetHours,
         yearLevel: targetYear,
         teacherId: teacherId || null
@@ -918,13 +906,6 @@ app.post('/api/preassign/lock', (req, res) => {
                 success: false,
                 error: `Pre-assignment conflict: Year ${targetYear} already has ${existingLock.courseId} locked at this time.`,
                 conflictDetail: 'Year Collision'
-              });
-            }
-            if (existingLock.room && existingLock.room === targetRoom) {
-              return res.status(409).json({
-                success: false,
-                error: `Pre-assignment conflict: Room ${targetRoom} already reserved by ${existingLock.courseId}.`,
-                conflictDetail: 'Room Collision'
               });
             }
             if (existingLock.teacherId && teacherId && existingLock.teacherId === teacherId) {
@@ -972,13 +953,6 @@ app.post('/api/preassign/lock', (req, res) => {
                   conflictDetail: 'Year Collision'
                 });
               }
-              if (sub.reqRoom && sub.reqRoom === targetRoom) {
-                return res.status(409).json({
-                  success: false,
-                  error: `Pre-assignment conflict: Room ${targetRoom} is locked by compulsory course ${sub.courseId}.`,
-                  conflictDetail: 'Room Collision'
-                });
-              }
               if (sub.teacherId && teacherId && sub.teacherId === teacherId) {
                 return res.status(409).json({
                   success: false,
@@ -993,8 +967,8 @@ app.post('/api/preassign/lock', (req, res) => {
 
       pendingSubjectLocks.push(lockEntry);
 
-      // Reserve slot in active bitmask timetables
-      assignSlot(lockEntry.teacherId, lockEntry.room, lockEntry.yearLevel, mask);
+      // Reserve slot in active bitmask timetables (2D: teacher & year level)
+      assignSlot(lockEntry.teacherId, lockEntry.yearLevel, mask);
 
       // If active timetable is loaded, apply immediately to active list
       if (activeSubjectsList) {
@@ -1006,7 +980,6 @@ app.post('/api/preassign/lock', (req, res) => {
             sub.isLocked = true;
             sub.reqDay = lockDay;
             sub.reqStartTime = lockStartTime;
-            sub.reqRoom = targetRoom;
             sub.assignedDay = lockDay;
             sub.assignedTime = lockStartTime;
           }
@@ -1015,7 +988,7 @@ app.post('/api/preassign/lock', (req, res) => {
 
       return res.json({
         success: true,
-        message: `Course ${lockEntry.courseId} Sec ${lockEntry.section} pre-assigned to Day ${lockDay} at slot ${lockStartTime} in ${targetRoom}.`,
+        message: `Course ${lockEntry.courseId} Sec ${lockEntry.section} pre-assigned to Day ${lockDay} at slot ${lockStartTime}.`,
         constraintType: 'subject',
         constraint: lockEntry,
         totalSubjectLocks: pendingSubjectLocks.length,

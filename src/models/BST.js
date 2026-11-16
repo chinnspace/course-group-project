@@ -311,7 +311,7 @@ export function printTimetableByYear(year, scheduleDataSource) {
           `  • ${startFormatted} - ${endFormatted} | ${sub.courseId} (Sec ${sub.section}) - ${sub.courseName}${lockBadge}`
         );
         lines.push(
-          `    Room: ${sub.reqRoom || 'TBA'} | Teacher: ${sub.teacherId} | Type: ${sub.courseType}`
+          `    Teacher: ${sub.teacherId} | Type: ${sub.courseType}`
         );
       }
     }
@@ -384,7 +384,7 @@ export function printTimetableByTeacher(teacherId, scheduleDataSource) {
           `  • ${startFormatted} - ${endFormatted} | ${sub.courseId} (Sec ${sub.section}) - ${sub.courseName}${lockBadge}`
         );
         lines.push(
-          `    Room: ${sub.reqRoom || 'TBA'} | Year: ${sub.yearLevel} | Type: ${sub.courseType}`
+          `    Year: ${sub.yearLevel} | Type: ${sub.courseType}`
         );
       }
     }

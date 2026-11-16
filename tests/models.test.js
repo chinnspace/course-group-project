@@ -15,7 +15,6 @@ describe('Phase 1: Subject Model', () => {
       isLocked: false,
       reqDay: -1,
       reqStartTime: -1,
-      reqRoom: 'ComputerLab',
       assignedDay: null,
       assignedTime: null
     });
@@ -30,7 +29,6 @@ describe('Phase 1: Subject Model', () => {
     expect(subject.isLocked).toBe(false);
     expect(subject.reqDay).toBe(-1);
     expect(subject.reqStartTime).toBe(-1);
-    expect(subject.reqRoom).toBe('ComputerLab');
     expect(subject.assignedDay).toBeNull();
     expect(subject.assignedTime).toBeNull();
   });
@@ -48,7 +46,6 @@ describe('Phase 1: Subject Model', () => {
     expect(subject.isLocked).toBe(false);
     expect(subject.reqDay).toBe(-1);
     expect(subject.reqStartTime).toBe(-1);
-    expect(subject.reqRoom).toBe('');
     expect(subject.assignedDay).toBeNull();
     expect(subject.assignedTime).toBeNull();
   });
@@ -62,8 +59,7 @@ describe('Phase 1: Subject Model', () => {
       hours: 3,
       yearLevel: 2,
       courseType: 'Department',
-      isLocked: false,
-      reqRoom: 'N18_Room1'
+      isLocked: false
     });
 
     const clone = original.clone({ section: 2 });
@@ -74,7 +70,6 @@ describe('Phase 1: Subject Model', () => {
     expect(clone.courseName).toBe('Discrete Mathematics');
     expect(clone.teacherId).toBe('T_Wichai');
     expect(clone.hours).toBe(3);
-    expect(clone.reqRoom).toBe('N18_Room1');
   });
 });
 
@@ -200,7 +195,6 @@ describe('Phase 1: CSV Parser', () => {
       expect(s.isLocked).toBe(true);
       expect(s.reqDay).toBe(4);
       expect(s.reqStartTime).toBe(12);
-      expect(s.reqRoom).toBe('Field');
     });
   });
 
@@ -219,7 +213,6 @@ describe('Phase 1: CSV Parser', () => {
     expect(ene220.isLocked).toBe(true);
     expect(ene220.reqDay).toBe(2);
     expect(ene220.reqStartTime).toBe(0);
-    expect(ene220.reqRoom).toBe('N18_Room2');
     expect(ene220.courseType).toBe('Compulsory');
 
     // ENE490: LockDay is 4, LockStartTime is 4 -> isLocked should be true
@@ -227,7 +220,6 @@ describe('Phase 1: CSV Parser', () => {
     expect(ene490.isLocked).toBe(true);
     expect(ene490.reqDay).toBe(4);
     expect(ene490.reqStartTime).toBe(4);
-    expect(ene490.reqRoom).toBe('N18_Room1');
   });
 
   test('parseTeachersCSV should parse teacher unavailability constraints into an array of objects', () => {

@@ -372,15 +372,49 @@ function showNotification(type, message) {
 }
 
 /**
- * Formats time slots into readable 24h clock strings with half-hour granularity.
- * e.g., slot 0 -> "08:00", slot 1 -> "08:30", slot 4 -> "10:00", slot 12 -> "14:00"
+ * Calculates start time for a slot index (slot 0 starts at 08:30 with 1 hour per slot).
+ * @param {number} slotIndex
+ * @returns {string} e.g. "08:30"
  */
-function formatTimeSlot(slotIndex) {
-  const baseMinutes = 8 * 60; // Slot 0 starts at 08:00
-  const totalMinutes = baseMinutes + Number(slotIndex) * 30;
+function getSlotStartTime(slotIndex) {
+  const baseMinutes = 8 * 60 + 30; // 08:30
+  const totalMinutes = baseMinutes + Number(slotIndex) * 60;
   const hour = Math.floor(totalMinutes / 60) % 24;
   const minute = totalMinutes % 60;
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+/**
+ * Calculates end time for a slot index and duration in hours.
+ * @param {number} slotIndex
+ * @param {number} [hours=1]
+ * @returns {string} e.g. "09:30" or "11:30"
+ */
+function getSlotEndTime(slotIndex, hours = 1) {
+  const baseMinutes = 8 * 60 + 30; // 08:30
+  const totalMinutes = baseMinutes + (Number(slotIndex) + Number(hours)) * 60;
+  const hour = Math.floor(totalMinutes / 60) % 24;
+  const minute = totalMinutes % 60;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+/**
+ * Formats the exact calculated time range for a slot index and duration.
+ * e.g., slot 0, hours 1 -> "08:30 - 09:30"
+ *       slot 0, hours 3 -> "08:30 - 11:30"
+ * @param {number} slotIndex
+ * @param {number} [hours=1]
+ * @returns {string}
+ */
+function formatTimeSlotRange(slotIndex, hours = 1) {
+  return `${getSlotStartTime(slotIndex)} - ${getSlotEndTime(slotIndex, hours)}`;
+}
+
+/**
+ * Formats time slots into readable clock string.
+ */
+function formatTimeSlot(slotIndex) {
+  return getSlotStartTime(slotIndex);
 }
 
 /**
@@ -409,126 +443,200 @@ async function loadYearSchedule(year) {
 }
 
 /**
- * Renders the Monday-Friday timetable grid and overlays course cards spanning their hours duration.
+ * Renders the Monday-Friday timetable grid using an HTML table with multi-hour colspan spanning.
+ * Ensures slot index 0 maps consistently to 08:30 - 09:30, slot 1 to 09:30 - 10:30, etc.
+ * When hours > 1, cells are merged using colspan="${subject.hours}" and empty cells for spanned hours are skipped.
  *
  * @param {Array<Object>} subjects
  */
 function renderTimetableGrid(subjects) {
   timetableGrid.innerHTML = '';
 
-  // 1. Top-Left Corner Header
-  const corner = document.createElement('div');
-  corner.className = 'grid-header-corner';
-  corner.textContent = 'Day / Time';
-  timetableGrid.appendChild(corner);
+  const table = document.createElement('table');
+  table.className = 'timetable-table';
 
-  // 2. Time Slot Column Headers (Slots 0 to 15)
+  // 1. Table Header (Thead)
+  const thead = document.createElement('thead');
+  const headerRow = document.createElement('tr');
+
+  // Top-Left Corner Header (Day / Time)
+  const cornerTh = document.createElement('th');
+  cornerTh.className = 'grid-header-corner';
+  cornerTh.textContent = 'Day / Time';
+  headerRow.appendChild(cornerTh);
+
+  // 16 Time Slot Headers
   for (let s = 0; s < TOTAL_SLOTS; s++) {
-    const header = document.createElement('div');
-    header.className = 'grid-header-slot';
-    header.innerHTML = `
-      <span class="slot-hour">${formatTimeSlot(s)}</span>
+    const slotTh = document.createElement('th');
+    slotTh.className = 'grid-header-slot';
+    slotTh.innerHTML = `
+      <span class="slot-hour">${formatTimeSlotRange(s, 1)}</span>
       <span class="slot-label">Slot ${s}</span>
     `;
-    timetableGrid.appendChild(header);
+    headerRow.appendChild(slotTh);
   }
+  thead.appendChild(headerRow);
+  table.appendChild(thead);
 
-  // 3. Render 5 Day Rows (Monday=0 to Friday=4)
+  // 2. Table Body (Tbody) - 5 Day Rows
+  const tbody = document.createElement('tbody');
+
   for (let d = 0; d < DAYS.length; d++) {
-    // Day Label Column
-    const dayLabel = document.createElement('div');
-    dayLabel.className = 'grid-day-label';
-    dayLabel.innerHTML = `
+    const tr = document.createElement('tr');
+    tr.className = 'grid-day-row';
+
+    // Day Label Column Header
+    const dayTh = document.createElement('th');
+    dayTh.className = 'grid-day-label';
+    dayTh.innerHTML = `
       <span>${DAYS[d]}</span>
       <span class="day-sub">Day ${d}</span>
     `;
-    timetableGrid.appendChild(dayLabel);
+    tr.appendChild(dayTh);
 
-    // 16 Slot Cells for this Day
-    for (let t = 0; t < TOTAL_SLOTS; t++) {
-      const cell = document.createElement('div');
-      cell.className = 'grid-slot-cell';
-      cell.dataset.day = d;
-      cell.dataset.time = t;
-
-      // HTML5 Drag and Drop target listeners
-      cell.addEventListener('dragover', handleDragOver);
-      cell.addEventListener('dragleave', handleDragLeave);
-      cell.addEventListener('drop', handleDrop);
-
-      timetableGrid.appendChild(cell);
-    }
-  }
-
-  // 4. Position and Render Course Cards
-  subjects.forEach((course) => {
-    if (
-      course.assignedDay === null ||
-      course.assignedTime === null ||
-      course.assignedDay === undefined ||
-      course.assignedTime === undefined ||
-      course.assignedDay < 0 ||
-      course.assignedTime < 0
-    ) {
-      return;
-    }
-
-    const targetCell = timetableGrid.querySelector(
-      `.grid-slot-cell[data-day="${course.assignedDay}"][data-time="${course.assignedTime}"]`
+    // Group subjects starting on this day by assignedTime
+    const subjectsOnDay = subjects.filter(
+      (s) =>
+        s.assignedDay === d &&
+        s.assignedTime !== null &&
+        s.assignedTime !== undefined &&
+        s.assignedTime >= 0
     );
 
-    if (targetCell) {
-      const card = createCourseCard(course);
-      targetCell.appendChild(card);
+    const subjectsBySlot = {};
+    subjectsOnDay.forEach((sub) => {
+      const slot = Number(sub.assignedTime);
+      if (!subjectsBySlot[slot]) {
+        subjectsBySlot[slot] = [];
+      }
+      subjectsBySlot[slot].push(sub);
+    });
+
+    // Render cells for slots 0 to 15, merging cells using colspan for hours > 1
+    // and skipping empty <td> cells for the spanned hours.
+    let t = 0;
+    while (t < TOTAL_SLOTS) {
+      const startingCourses = subjectsBySlot[t] || [];
+
+      if (startingCourses.length > 0) {
+        // Multi-hour spanning: calculate span based on subject duration
+        const rawHours = Math.max(...startingCourses.map((c) => c.hours || 1));
+        const spanHours = Math.min(rawHours, TOTAL_SLOTS - t);
+
+        const td = document.createElement('td');
+        td.className = 'grid-slot-cell occupied';
+        if (spanHours > 1) {
+          td.colSpan = spanHours;
+        }
+        td.dataset.day = d;
+        td.dataset.time = t;
+
+        // HTML5 Drag and Drop listeners on cell
+        td.addEventListener('dragover', handleDragOver);
+        td.addEventListener('dragleave', handleDragLeave);
+        td.addEventListener('drop', handleDrop);
+
+        // Append cards for all courses starting in this slot
+        startingCourses.forEach((course) => {
+          const card = createCourseCard(course);
+          td.appendChild(card);
+        });
+
+        tr.appendChild(td);
+
+        // Advance t by spanHours, skipping empty <td> cells for the spanned hours
+        t += spanHours;
+      } else {
+        // Empty slot cell
+        const td = document.createElement('td');
+        td.className = 'grid-slot-cell empty-slot';
+        td.dataset.day = d;
+        td.dataset.time = t;
+
+        // HTML5 Drag and Drop listeners on empty cell
+        td.addEventListener('dragover', handleDragOver);
+        td.addEventListener('dragleave', handleDragLeave);
+        td.addEventListener('drop', handleDrop);
+
+        tr.appendChild(td);
+        t += 1;
+      }
     }
-  });
+
+    tbody.appendChild(tr);
+  }
+
+  table.appendChild(tbody);
+  timetableGrid.appendChild(table);
 }
 
 /**
- * Creates an interactive, draggable course card DOM element.
+ * Creates an interactive course card DOM element.
+ * For locked subjects (isLocked === true):
+ * - Sets draggable="false"
+ * - Adds a visual lock icon (🔒)
+ * - Adds CSS class 'is-locked'
+ * - Blocks dragstart events so locked yellow blocks cannot be dragged
  *
  * @param {Object} course
  * @returns {HTMLElement}
  */
 function createCourseCard(course) {
   const card = document.createElement('div');
-  const isCompulsory = course.courseType === 'Compulsory' || course.isLocked;
+  const isLocked = Boolean(course.isLocked);
+  const isCompulsory = course.courseType === 'Compulsory' || isLocked;
 
-  card.className = `course-card ${isCompulsory ? 'compulsory' : 'department'}`;
+  card.className = `course-card ${isCompulsory ? 'compulsory' : 'department'} ${isLocked ? 'is-locked' : ''}`;
   card.id = `card-${course.courseId}-${course.section}`;
-  card.draggable = true;
 
-  // Set card width spanning multiple hourly slot cells
+  // Prevent dragging locked subjects (yellow cards)
+  if (isLocked) {
+    card.draggable = false;
+    card.setAttribute('draggable', 'false');
+  } else {
+    card.draggable = true;
+    card.setAttribute('draggable', 'true');
+  }
+
   const hours = course.hours || 1;
-  card.style.width = `calc(100% * ${hours} + (${hours} - 1) * 1px - 8px)`;
+  const timeRangeFormatted = formatTimeSlotRange(course.assignedTime, hours);
 
   const secondaryTag =
     viewMode === 'teacher'
       ? `<span class="teacher-info">🎓 Year ${course.yearLevel}</span>`
       : `<span class="teacher-info">👤 ${course.teacherId}</span>`;
 
+  const lockIconHtml = isLocked
+    ? `<span class="lock-indicator" title="Locked Compulsory Course">🔒</span>`
+    : '';
+
   card.innerHTML = `
     <div class="card-top">
-      <span class="course-id">${course.courseId}</span>
+      <div class="card-id-wrapper">
+        ${lockIconHtml}
+        <span class="course-id">${course.courseId}</span>
+      </div>
       <span class="section-tag">Sec ${course.section}</span>
     </div>
     <div class="course-name" title="${course.courseName}">${course.courseName}</div>
     <div class="card-bottom">
-      <span class="room-info">📍 ${course.reqRoom || 'TBA'}</span>
-      <span class="time-info">⏰ ${formatTimeSlot(course.assignedTime)}-${formatTimeSlot(course.assignedTime + hours)}</span>
+      <span class="time-info">⏰ ${timeRangeFormatted}</span>
       ${secondaryTag}
     </div>
   `;
 
-  // Dragstart listener
+  // Dragstart listener: strictly block locked subjects
   card.addEventListener('dragstart', (e) => {
+    if (course.isLocked) {
+      e.preventDefault();
+      return false;
+    }
     draggedCourseData = {
       courseId: course.courseId,
       section: course.section,
       hours: course.hours,
       currentDay: course.assignedDay,
-      currentTime: course.assignedTime,
-      reqRoom: course.reqRoom
+      currentTime: course.assignedTime
     };
     card.classList.add('is-dragging');
     e.dataTransfer.setData('text/plain', JSON.stringify(draggedCourseData));
@@ -568,8 +676,11 @@ async function handleDrop(e) {
 
   if (!draggedCourseData) return;
 
-  const targetDay = parseInt(this.dataset.day, 10);
-  const targetTime = parseInt(this.dataset.time, 10);
+  const cell = this.closest('.grid-slot-cell') || this;
+  const targetDay = parseInt(cell.dataset.day, 10);
+  const targetTime = parseInt(cell.dataset.time, 10);
+
+  if (isNaN(targetDay) || isNaN(targetTime)) return;
 
   // If dropped in the exact same slot, no-op
   if (
@@ -588,8 +699,7 @@ async function handleDrop(e) {
         courseId: draggedCourseData.courseId,
         section: draggedCourseData.section,
         newDay: targetDay,
-        newStartTime: targetTime,
-        newRoom: draggedCourseData.reqRoom
+        newStartTime: targetTime
       })
     });
 
@@ -598,7 +708,7 @@ async function handleDrop(e) {
     if (result.success && result.valid) {
       showNotification(
         'success',
-        `Moved ${draggedCourseData.courseId} (Sec ${draggedCourseData.section}) to ${DAYS[targetDay]} at ${formatTimeSlot(targetTime)}.`
+        `Moved ${draggedCourseData.courseId} (Sec ${draggedCourseData.section}) to ${DAYS[targetDay]} (${formatTimeSlotRange(targetTime, draggedCourseData.hours)}).`
       );
       // Reload updated schedule
       refreshCurrentView();
@@ -684,7 +794,7 @@ async function handleSearch() {
         const dayName = sec.assignedDay !== null ? DAYS[sec.assignedDay] : 'Unassigned';
         const timeFormatted =
           sec.assignedTime !== null
-            ? `${formatTimeSlot(sec.assignedTime)} - ${formatTimeSlot(sec.assignedTime + sec.hours)}`
+            ? formatTimeSlotRange(sec.assignedTime, sec.hours)
             : 'N/A';
         const lockBadge = sec.isLocked ? '<span class="badge badge-compulsory">🔒 Locked</span>' : '<span class="badge badge-department">Auto</span>';
 
@@ -693,7 +803,7 @@ async function handleSearch() {
             <div>
               <strong>Section ${sec.section}</strong> (Year ${sec.yearLevel}) - ${sec.hours} Hours ${lockBadge}
               <div style="font-size: 0.75rem; color: #64748b; margin-top: 0.2rem;">
-                Day: <strong>${dayName}</strong> | Time: <strong>${timeFormatted}</strong> | Room: <strong>${sec.reqRoom || 'TBA'}</strong> | Teacher: <strong>${sec.teacherId}</strong>
+                Day: <strong>${dayName}</strong> | Time: <strong>${timeFormatted}</strong> | Teacher: <strong>${sec.teacherId}</strong>
               </div>
             </div>
             <button class="btn btn-secondary" style="font-size: 0.75rem; padding: 0.3rem 0.6rem;" onclick="jumpToCourseYear(${sec.yearLevel})">
@@ -857,7 +967,6 @@ async function handleSubjectLockSubmit(e) {
     hours: parseInt(document.getElementById('lockHours').value, 10),
     day: parseInt(document.getElementById('lockDay').value, 10),
     startTime: parseInt(document.getElementById('lockStartTime').value, 10),
-    room: document.getElementById('lockRoom').value.trim(),
     teacherId: document.getElementById('lockTeacherId').value.trim() || undefined
   };
 
@@ -940,20 +1049,20 @@ async function fetchConstraints() {
     let html = '';
     subjects.forEach((s) => {
       const dayName = DAYS[s.day] || `Day ${s.day}`;
-      const timeStr = formatTimeSlot(s.startTime);
+      const timeStr = formatTimeSlotRange(s.startTime, s.hours || 1);
       html += `
         <span class="constraint-pill subject-pill" title="Locked Compulsory Course">
-          🔒 <strong>${s.courseId}</strong> Sec ${s.section} | Y${s.yearLevel} ${dayName} ${timeStr} (${s.room})
+          🔒 <strong>${s.courseId}</strong> Sec ${s.section} | Y${s.yearLevel} ${dayName} ${timeStr}
         </span>
       `;
     });
 
     teachers.forEach((t) => {
       const dayName = DAYS[t.day] || `Day ${t.day}`;
-      const timeStr = formatTimeSlot(t.startTime);
+      const timeStr = formatTimeSlotRange(t.startTime, t.hours || 1);
       html += `
         <span class="constraint-pill teacher-pill" title="Blocked Teacher Time">
-          🚫 <strong>${t.teacherId}</strong> | ${dayName} ${timeStr} (${t.hours}h)
+          🚫 <strong>${t.teacherId}</strong> | ${dayName} ${timeStr}
         </span>
       `;
     });

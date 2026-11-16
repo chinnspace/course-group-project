@@ -134,44 +134,36 @@ export function parseSubjectsCSV(filePath = 'data/Sample_Subjects_Input_Database
   const subjectList = new LinkedList();
 
   for (const record of records) {
-    const courseId = getColumnValue(record, 'CourseID', 'courseId', 'course_id') || '';
-    const courseName = getColumnValue(record, 'CourseName', 'courseName', 'course_name') || '';
-    const teacherId = getColumnValue(record, 'TeacherID', 'teacherId', 'teacher_id') || '';
+    const courseId = (getColumnValue(record, 'CourseID', 'courseId', 'course_id') || '').trim();
+    const courseName = (getColumnValue(record, 'CourseName', 'courseName', 'course_name') || '').trim();
+    const teacherId = (getColumnValue(record, 'TeacherID', 'teacherId', 'teacher_id') || '').trim();
     const hours = parseInt(getColumnValue(record, 'Hours', 'hours') || '0', 10);
     const sectionsCount = parseInt(getColumnValue(record, 'Sections', 'sections') || '1', 10);
     const yearLevel = parseInt(getColumnValue(record, 'YearLevel', 'yearLevel', 'year_level') || '1', 10);
     const courseType = getColumnValue(record, 'CourseType', 'courseType', 'course_type') || 'Department';
     const lockDay = parseInt(getColumnValue(record, 'LockDay', 'lockDay', 'lock_day') || '-1', 10);
     const lockStartTime = parseInt(getColumnValue(record, 'LockStartTime', 'lockStartTime', 'lock_start_time') || '-1', 10);
-    const reqRoom = getColumnValue(record, 'ReqRoom', 'reqRoom', 'req_room') || '';
 
     const isLocked = lockDay !== -1;
     const count = Number.isNaN(sectionsCount) || sectionsCount < 1 ? 1 : sectionsCount;
 
-    // Base subject template
-    const baseSubject = new Subject({
-      courseId,
-      courseName,
-      teacherId,
-      section: 1,
-      hours,
-      yearLevel,
-      courseType,
-      isLocked,
-      reqDay: lockDay,
-      reqStartTime: lockStartTime,
-      reqRoom,
-      assignedDay: null,
-      assignedTime: null
-    });
-
+    // Instantiate distinct Subject instances for each section
     for (let s = 1; s <= count; s++) {
-      if (s === 1) {
-        subjectList.append(baseSubject);
-      } else {
-        const clonedSubject = baseSubject.clone({ section: s });
-        subjectList.append(clonedSubject);
-      }
+      const sectionSubject = new Subject({
+        courseId,
+        courseName,
+        teacherId,
+        section: s,
+        hours,
+        yearLevel,
+        courseType,
+        isLocked,
+        reqDay: lockDay,
+        reqStartTime: lockStartTime,
+        assignedDay: null,
+        assignedTime: null
+      });
+      subjectList.append(sectionSubject);
     }
   }
 
@@ -192,8 +184,8 @@ export function parseTeachersCSV(filePath = 'data/Sample_Teachers_Input_Database
   const unavailabilities = [];
 
   for (const record of records) {
-    const teacherId = getColumnValue(record, 'TeacherID', 'teacherId', 'teacher_id') || '';
-    const teacherName = getColumnValue(record, 'TeacherName', 'teacherName', 'teacher_name') || '';
+    const teacherId = (getColumnValue(record, 'TeacherID', 'teacherId', 'teacher_id') || '').trim();
+    const teacherName = (getColumnValue(record, 'TeacherName', 'teacherName', 'teacher_name') || '').trim();
     const unavailableDay = parseInt(getColumnValue(record, 'UnavailableDay', 'unavailableDay', 'day') || '0', 10);
     const unavailableStartTime = parseInt(getColumnValue(record, 'UnavailableStartTime', 'unavailableStartTime', 'startTime') || '0', 10);
     const unavailableHours = parseInt(getColumnValue(record, 'UnavailableHours', 'unavailableHours', 'hours') || '0', 10);

@@ -3,9 +3,9 @@ import {
   createSlotMask,
   checkCollision,
   teacherTimetable,
-  roomTimetable,
   yearTimetable,
-  preBlockTeacherUnavailability
+  preBlockTeacherUnavailability,
+  preBlockConstraints
 } from '../src/core/bitmaskHelper.js';
 import { Subject } from '../src/models/Subject.js';
 import { LinkedList } from '../src/models/LinkedList.js';
@@ -14,7 +14,6 @@ import {
   prepareSubjects,
   compareMRV,
   quickSort,
-  isSpecializedRoom,
   getRemainingValidSlotsCount,
   solveSchedule,
   validateMove,
@@ -27,17 +26,6 @@ describe('Phase 3: Sorting and Preparation (MRV Heuristics)', () => {
 
   beforeEach(() => {
     resetTimetables();
-  });
-
-  test('isSpecializedRoom identifies laboratory and specialized rooms', () => {
-    expect(isSpecializedRoom('ComputerLab')).toBe(true);
-    expect(isSpecializedRoom('MicroLab')).toBe(true);
-    expect(isSpecializedRoom('Field')).toBe(true);
-    expect(isSpecializedRoom('SpecialLab_2')).toBe(true);
-    expect(isSpecializedRoom('N18_Room1')).toBe(false);
-    expect(isSpecializedRoom('LectureHall')).toBe(false);
-    expect(isSpecializedRoom('')).toBe(false);
-    expect(isSpecializedRoom(null)).toBe(false);
   });
 
   test('prepareSubjects pre-assigns locked subjects into bitmasks and records assignedDay/assignedTime', () => {
@@ -66,28 +54,25 @@ describe('Phase 3: Sorting and Preparation (MRV Heuristics)', () => {
     }
 
     // Verify specific locked subjects have their bitmasks populated
-    // ENE220: LockDay = 2, LockStartTime = 0, Hours = 3, Teacher = T_Sompong, Room = N18_Room2, Year = 2
+    // ENE220: LockDay = 2, LockStartTime = 0, Hours = 3, Teacher = T_Sompong, Year = 2
     const maskENE220 = createSlotMask(2, 0, 3);
     expect((teacherTimetable['T_Sompong'] & maskENE220) === maskENE220).toBe(true);
-    expect((roomTimetable['N18_Room2'] & maskENE220) === maskENE220).toBe(true);
     expect((yearTimetable[2] & maskENE220) === maskENE220).toBe(true);
 
-    // ENE490: LockDay = 4, LockStartTime = 4, Hours = 2, Teacher = T_Sompong, Room = N18_Room1, Year = 4
+    // ENE490: LockDay = 4, LockStartTime = 4, Hours = 2, Teacher = T_Sompong, Year = 4
     const maskENE490 = createSlotMask(4, 4, 2);
     expect((teacherTimetable['T_Sompong'] & maskENE490) === maskENE490).toBe(true);
-    expect((roomTimetable['N18_Room1'] & maskENE490) === maskENE490).toBe(true);
     expect((yearTimetable[4] & maskENE490) === maskENE490).toBe(true);
 
-    // GEN101: LockDay = 4, LockStartTime = 12, Hours = 2, Teacher = T_Mana, Room = Field, Year = 1
+    // GEN101: LockDay = 4, LockStartTime = 12, Hours = 2, Teacher = T_Mana, Year = 1
     const maskGEN101 = createSlotMask(4, 12, 2);
     expect((teacherTimetable['T_Mana'] & maskGEN101) === maskGEN101).toBe(true);
-    expect((roomTimetable['Field'] & maskGEN101) === maskGEN101).toBe(true);
     expect((yearTimetable[1] & maskGEN101) === maskGEN101).toBe(true);
 
     // Collision should now trigger on these pre-assigned slots
-    expect(checkCollision('T_Sompong', 'OtherRoom', 1, maskENE220)).toBe(true);
-    expect(checkCollision('OtherTeacher', 'N18_Room2', 1, maskENE220)).toBe(true);
-    expect(checkCollision('OtherTeacher', 'OtherRoom', 2, maskENE220)).toBe(true);
+    expect(checkCollision('T_Sompong', 1, maskENE220)).toBe(true);
+    expect(checkCollision('OtherTeacher', 2, maskENE220)).toBe(true);
+    expect(checkCollision('OtherTeacher', 1, maskENE220)).toBe(false);
   });
 
   test('prepareSubjects collects only unlocked subjects into a standard JavaScript array', () => {
@@ -200,30 +185,6 @@ describe('Phase 3: Sorting and Preparation (MRV Heuristics)', () => {
     expect(sorted[2].courseId).toBe('SHORT'); // 2 hours
   });
 
-  test('MRV sorting prioritizes stricter room constraints (labs before lecture rooms)', () => {
-    const list = new LinkedList();
-    const sLecture = new Subject({
-      courseId: 'LEC',
-      hours: 3,
-      reqRoom: 'N18_Room1',
-      isLocked: false
-    });
-    const sLab = new Subject({
-      courseId: 'LAB',
-      hours: 3,
-      reqRoom: 'ComputerLab',
-      isLocked: false
-    });
-
-    list.append(sLecture);
-    list.append(sLab);
-
-    const sorted = prepareSubjects(list);
-
-    expect(sorted[0].courseId).toBe('LAB');
-    expect(sorted[1].courseId).toBe('LEC');
-  });
-
   test('MRV sorting prioritizes subjects with fewer remaining valid slots (heavier constraints)', () => {
     // Teacher T_Busy is blocked on days 0, 1, 2, 3
     teacherTimetable['T_Busy'] =
@@ -239,7 +200,6 @@ describe('Phase 3: Sorting and Preparation (MRV Heuristics)', () => {
       courseId: 'CONSTRAINED',
       teacherId: 'T_Busy',
       hours: 3,
-      reqRoom: 'Room_A',
       yearLevel: 1,
       isLocked: false
     });
@@ -248,7 +208,6 @@ describe('Phase 3: Sorting and Preparation (MRV Heuristics)', () => {
       courseId: 'FREE',
       teacherId: 'T_Free',
       hours: 3,
-      reqRoom: 'Room_A',
       yearLevel: 1,
       isLocked: false
     });
@@ -342,18 +301,7 @@ describe('Phase 4: The Backtracking Algorithm', () => {
       }
     }
 
-    // Verify Constraint 2: No two distinct subjects in the same room overlap
-    for (let i = 0; i < allSubjects.length; i++) {
-      for (let j = i + 1; j < allSubjects.length; j++) {
-        const s1 = allSubjects[i];
-        const s2 = allSubjects[j];
-        if (shouldNotOverlap(s1, s2) && s1.reqRoom && s2.reqRoom && s1.reqRoom === s2.reqRoom) {
-          expect(intervalsOverlap(s1, s2)).toBe(false);
-        }
-      }
-    }
-
-    // Verify Constraint 3: No two distinct subjects with the same year level overlap
+    // Verify Constraint 2: No two distinct subjects with the same year level overlap
     for (let i = 0; i < allSubjects.length; i++) {
       for (let j = i + 1; j < allSubjects.length; j++) {
         const s1 = allSubjects[i];
@@ -364,7 +312,7 @@ describe('Phase 4: The Backtracking Algorithm', () => {
       }
     }
 
-    // Verify Constraint 4: No subject overlaps with pre-blocked teacher unavailability
+    // Verify Constraint 3: No subject overlaps with pre-blocked teacher unavailability
     for (const sub of allSubjects) {
       for (const unavail of teachers) {
         if (sub.teacherId === unavail.teacherId && sub.assignedDay === unavail.unavailableDay) {
@@ -378,20 +326,17 @@ describe('Phase 4: The Backtracking Algorithm', () => {
   });
 
   test('solveSchedule backtracks when a branch encounters a collision dead-end', () => {
-    // Subject A and Subject B share Room_X and both need 3 hours.
-    // Teacher T1 has subjects A and C.
+    // Subject A and Subject B share teacher T1 and both need 4 hours.
     // We constrain the timetable to only 1 day (options: { totalDays: 1, slotsPerDay: 8 })
     const subjectA = new Subject({
       courseId: 'SUB_A',
       teacherId: 'T1',
-      reqRoom: 'Room_X',
       yearLevel: 1,
       hours: 4
     });
     const subjectB = new Subject({
       courseId: 'SUB_B',
-      teacherId: 'T2',
-      reqRoom: 'Room_X',
+      teacherId: 'T1',
       yearLevel: 2,
       hours: 4
     });
@@ -431,12 +376,11 @@ describe('Phase 4: The Backtracking Algorithm', () => {
   });
 
   test('Multiple sections of the same subject are scheduled into distinct non-overlapping slots', () => {
-    // ENE210 sec 1 and sec 2 both taught by T_Wichai in N18_Room1 for Year 2
+    // ENE210 sec 1 and sec 2 both taught by T_Wichai for Year 2
     const sec1 = new Subject({
       courseId: 'ENE210',
       section: 1,
       teacherId: 'T_Wichai',
-      reqRoom: 'N18_Room1',
       yearLevel: 2,
       hours: 3
     });
@@ -444,7 +388,6 @@ describe('Phase 4: The Backtracking Algorithm', () => {
       courseId: 'ENE210',
       section: 2,
       teacherId: 'T_Wichai',
-      reqRoom: 'N18_Room1',
       yearLevel: 2,
       hours: 3
     });
@@ -460,6 +403,170 @@ describe('Phase 4: The Backtracking Algorithm', () => {
       expect(Math.abs(sec1.assignedTime - sec2.assignedTime)).toBeGreaterThanOrEqual(3);
     }
   });
+
+  test('Teacher Double-Booking Across Sections: distinct instances and immediate bitmask update prevents double booking', () => {
+    // 1. Verify csvParser creates distinct Subject instances for multiple sections
+    const list = parseSubjectsCSV(subjectsPath);
+    const ene210Sections = list.toArray().filter((s) => s.courseId === 'ENE210');
+    expect(ene210Sections).toHaveLength(2);
+    expect(ene210Sections[0]).not.toBe(ene210Sections[1]);
+    expect(ene210Sections[0].section).toBe(1);
+    expect(ene210Sections[1].section).toBe(2);
+
+    // 2. Schedule two sections constrained to 1 day with 6 slots
+    // Section 1 needs 3 slots, Section 2 needs 3 slots.
+    // They share teacher T_Wichai and Year 2.
+    // Section 1 takes 0..2, Section 2 must be pushed to 3..5 because teacherTimetable updates immediately
+    const s1 = ene210Sections[0];
+    const s2 = ene210Sections[1];
+
+    const success = solveSchedule([s1, s2], 0, { totalDays: 1, slotsPerDay: 6 });
+    expect(success).toBe(true);
+
+    expect(s1.assignedDay).toBe(0);
+    expect(s2.assignedDay).toBe(0);
+    expect(Math.abs(s1.assignedTime - s2.assignedTime)).toBeGreaterThanOrEqual(3);
+
+    // Check that teacherTimetable has bits set for both sections
+    const mask1 = createSlotMask(0, s1.assignedTime, 3, 6);
+    const mask2 = createSlotMask(0, s2.assignedTime, 3, 6);
+    expect((teacherTimetable['T_Wichai'] & (mask1 | mask2)) === (mask1 | mask2)).toBe(true);
+  });
+
+  test('Regression: One teacher teaching 2 sections of the same course and another course with limited slots never overlaps', () => {
+    // Teacher T_Prof teaches:
+    // 1. CS101 Section 1 (2 hours, Year 1)
+    // 2. CS101 Section 2 (2 hours, Year 2 - distinct year level)
+    // 3. CS201 Section 1 (2 hours, Year 3 - another course by the same teacher)
+    // teacherId has varying whitespace to also verify normalization
+    const sec1 = new Subject({
+      courseId: 'CS101',
+      section: 1,
+      teacherId: ' T_Prof ',
+      yearLevel: 1,
+      hours: 2
+    });
+    const sec2 = new Subject({
+      courseId: 'CS101',
+      section: 2,
+      teacherId: 'T_Prof',
+      yearLevel: 2,
+      hours: 2
+    });
+    const otherCourse = new Subject({
+      courseId: 'CS201',
+      section: 1,
+      teacherId: 'T_Prof ',
+      yearLevel: 3,
+      hours: 2
+    });
+
+    // 1. Verify all 3 are distinct instances
+    expect(sec1).not.toBe(sec2);
+    expect(sec1).not.toBe(otherCourse);
+    expect(sec2).not.toBe(otherCourse);
+
+    // 2. Constrain schedule to only 1 day with exactly 6 slots
+    // Available slots: 0, 1, 2, 3, 4, 5 (total 6 hours)
+    // Since each subject needs 2 hours, exactly 3 subjects fit: [0..2], [2..4], [4..6]
+    const success = solveSchedule([sec1, sec2, otherCourse], 0, { totalDays: 1, slotsPerDay: 6 });
+    expect(success).toBe(true);
+
+    // 3. Verify all subjects have been assigned valid times on Day 0
+    expect(sec1.assignedDay).toBe(0);
+    expect(sec2.assignedDay).toBe(0);
+    expect(otherCourse.assignedDay).toBe(0);
+
+    expect(sec1.assignedTime).not.toBeNull();
+    expect(sec2.assignedTime).not.toBeNull();
+    expect(otherCourse.assignedTime).not.toBeNull();
+
+    // Helper: checks whether two intervals overlap
+    const intervalsOverlap = (a, b) => {
+      if (a.assignedDay !== b.assignedDay) return false;
+      const endA = a.assignedTime + a.hours;
+      const endB = b.assignedTime + b.hours;
+      return !(endA <= b.assignedTime || endB <= a.assignedTime);
+    };
+
+    // Assert that section 1 and section 2 NEVER share overlapping (assignedDay, assignedTime) ranges
+    expect(intervalsOverlap(sec1, sec2)).toBe(false);
+    expect(Math.abs(sec1.assignedTime - sec2.assignedTime)).toBeGreaterThanOrEqual(2);
+
+    // Assert that otherCourse also never overlaps with section 1 or section 2
+    expect(intervalsOverlap(sec1, otherCourse)).toBe(false);
+    expect(intervalsOverlap(sec2, otherCourse)).toBe(false);
+
+    // Check teacherTimetable bitmask has all 6 slots reserved for T_Prof
+    const expectedMask = createSlotMask(0, 0, 6, 6);
+    expect((teacherTimetable['T_Prof'] & expectedMask) === expectedMask).toBe(true);
+  });
+
+  test('Regression: Multi-section course scheduled beyond bit 31 (Day 2-4) strictly avoids teacher double-booking', () => {
+    // Teacher T_Multi teaches 2 sections of MATH200 on Day 3 (bits 48-63 > 31)
+    const sec1 = new Subject({
+      courseId: 'MATH200',
+      section: 1,
+      teacherId: 'T_Multi',
+      yearLevel: 1,
+      hours: 3
+    });
+    const sec2 = new Subject({
+      courseId: 'MATH200',
+      section: 2,
+      teacherId: 'T_Multi',
+      yearLevel: 2,
+      hours: 3
+    });
+
+    // Block days 0, 1, 2, 4 for teacher T_Multi so they can only be placed on Day 3
+    teacherTimetable['T_Multi'] =
+      createSlotMask(0, 0, 16) |
+      createSlotMask(1, 0, 16) |
+      createSlotMask(2, 0, 16) |
+      createSlotMask(4, 0, 16);
+
+    const success = solveSchedule([sec1, sec2]);
+    expect(success).toBe(true);
+
+    expect(sec1.assignedDay).toBe(3);
+    expect(sec2.assignedDay).toBe(3);
+
+    const end1 = sec1.assignedTime + sec1.hours;
+    const end2 = sec2.assignedTime + sec2.hours;
+    const overlaps = !(end1 <= sec2.assignedTime || end2 <= sec1.assignedTime);
+    expect(overlaps).toBe(false);
+    expect(Math.abs(sec1.assignedTime - sec2.assignedTime)).toBeGreaterThanOrEqual(3);
+  });
+
+  test('preBlockConstraints immediately reserves bits in teacherTimetable and yearTimetable for isLocked subjects', () => {
+    const lockedCourse = new Subject({
+      courseId: 'LOCKED101',
+      teacherId: 'T_HardLock',
+      hours: 3,
+      yearLevel: 2,
+      isLocked: true,
+      reqDay: 1,
+      reqStartTime: 4
+    });
+
+    // Before preBlockConstraints, bitmask is clean
+    const mask = createSlotMask(1, 4, 3);
+    expect((teacherTimetable['T_HardLock'] || 0n) & mask).toBe(0n);
+    expect((yearTimetable[2] || 0n) & mask).toBe(0n);
+
+    preBlockConstraints([lockedCourse]);
+
+    // After preBlockConstraints, bits are immediately reserved in both timetables
+    expect((teacherTimetable['T_HardLock'] & mask) === mask).toBe(true);
+    expect((yearTimetable[2] & mask) === mask).toBe(true);
+    expect(lockedCourse.assignedDay).toBe(1);
+    expect(lockedCourse.assignedTime).toBe(4);
+
+    // Collision check detects hard lock immediately
+    expect(checkCollision('T_HardLock', 1, mask)).toBe(true);
+    expect(checkCollision('OtherTeacher', 2, mask)).toBe(true);
+  });
 });
 
 describe('Phase 5: Post-Tuning (Manual Drag-and-Drop validation)', () => {
@@ -472,7 +579,6 @@ describe('Phase 5: Post-Tuning (Manual Drag-and-Drop validation)', () => {
       courseId: 'ENE210',
       section: 1,
       teacherId: 'T_Wichai',
-      reqRoom: 'N18_Room1',
       yearLevel: 2,
       hours: 3
     });
@@ -499,11 +605,9 @@ describe('Phase 5: Post-Tuning (Manual Drag-and-Drop validation)', () => {
     // Verify old slot mask was removed and new slot mask was assigned
     const newMask = createSlotMask(3, 4, 3);
     expect((teacherTimetable['T_Wichai'] & oldMask) === 0n).toBe(true);
-    expect((roomTimetable['N18_Room1'] & oldMask) === 0n).toBe(true);
     expect((yearTimetable[2] & oldMask) === 0n).toBe(true);
 
     expect((teacherTimetable['T_Wichai'] & newMask) === newMask).toBe(true);
-    expect((roomTimetable['N18_Room1'] & newMask) === newMask).toBe(true);
     expect((yearTimetable[2] & newMask) === newMask).toBe(true);
   });
 
@@ -512,7 +616,6 @@ describe('Phase 5: Post-Tuning (Manual Drag-and-Drop validation)', () => {
       courseId: 'ENE210',
       section: 1,
       teacherId: 'T_Wichai',
-      reqRoom: 'N18_Room1',
       yearLevel: 2,
       hours: 3
     });
@@ -531,30 +634,6 @@ describe('Phase 5: Post-Tuning (Manual Drag-and-Drop validation)', () => {
     expect(subject.assignedTime).toBe(currentTime);
   });
 
-  test('validateMove allows changing room during move', () => {
-    const subject = new Subject({
-      courseId: 'ENE210',
-      section: 1,
-      teacherId: 'T_Wichai',
-      reqRoom: 'N18_Room1',
-      yearLevel: 2,
-      hours: 3
-    });
-
-    solveSchedule([subject]);
-    const result = validateMove(subject, 1, 4, 'ComputerLab');
-
-    expect(result.valid).toBe(true);
-    expect(result.success).toBe(true);
-    expect(subject.reqRoom).toBe('ComputerLab');
-    expect(subject.assignedDay).toBe(1);
-    expect(subject.assignedTime).toBe(4);
-
-    const mask = createSlotMask(1, 4, 3);
-    expect((roomTimetable['ComputerLab'] & mask) === mask).toBe(true);
-    expect((roomTimetable['N18_Room1'] & mask) === 0n).toBe(true);
-  });
-
   test('validateMove detects Teacher Collision and reverts state', () => {
     // Pre-block teacher T_Wichai on Day 4, Start 0, Hours 4
     preBlockTeacherUnavailability([
@@ -565,7 +644,6 @@ describe('Phase 5: Post-Tuning (Manual Drag-and-Drop validation)', () => {
       courseId: 'ENE210',
       section: 1,
       teacherId: 'T_Wichai',
-      reqRoom: 'N18_Room1',
       yearLevel: 2,
       hours: 3
     });
@@ -589,55 +667,15 @@ describe('Phase 5: Post-Tuning (Manual Drag-and-Drop validation)', () => {
 
     // Old slot must still be assigned in bitmasks
     expect((teacherTimetable['T_Wichai'] & oldMask) === oldMask).toBe(true);
-    expect((roomTimetable['N18_Room1'] & oldMask) === oldMask).toBe(true);
     expect((yearTimetable[2] & oldMask) === oldMask).toBe(true);
   });
 
-  test('validateMove detects Room Collision and reverts state', () => {
-    // Subject A is in ComputerLab at Day 1, Start 0..2
-    const subjectA = new Subject({
-      courseId: 'ENE230',
-      section: 1,
-      teacherId: 'T_Sompong',
-      reqRoom: 'ComputerLab',
-      yearLevel: 2,
-      hours: 3
-    });
-    // Subject B is in MicroLab at Day 1, Start 4..6
-    const subjectB = new Subject({
-      courseId: 'ENE310',
-      section: 1,
-      teacherId: 'T_Wichai',
-      reqRoom: 'MicroLab',
-      yearLevel: 3,
-      hours: 3
-    });
-
-    solveSchedule([subjectA, subjectB]);
-
-    const oldDayB = subjectB.assignedDay;
-    const oldTimeB = subjectB.assignedTime;
-
-    // Try moving Subject B into ComputerLab at the same time as Subject A (collides with Subject A on room)
-    const result = validateMove(subjectB, subjectA.assignedDay, subjectA.assignedTime, 'ComputerLab');
-
-    expect(result.valid).toBe(false);
-    expect(result.success).toBe(false);
-    expect(result.error).toBe('Room Collision');
-
-    // Subject B retains its original assignment and room
-    expect(subjectB.reqRoom).toBe('MicroLab');
-    expect(subjectB.assignedDay).toBe(oldDayB);
-    expect(subjectB.assignedTime).toBe(oldTimeB);
-  });
-
   test('validateMove detects Year Collision and reverts state', () => {
-    // Two different Year 2 subjects with different teachers and different rooms
+    // Two different Year 2 subjects with different teachers
     const subjectA = new Subject({
       courseId: 'ENE210',
       section: 1,
       teacherId: 'T_Wichai',
-      reqRoom: 'N18_Room1',
       yearLevel: 2,
       hours: 3
     });
@@ -645,7 +683,6 @@ describe('Phase 5: Post-Tuning (Manual Drag-and-Drop validation)', () => {
       courseId: 'ENE230',
       section: 1,
       teacherId: 'T_Sompong',
-      reqRoom: 'ComputerLab',
       yearLevel: 2,
       hours: 3
     });
@@ -655,15 +692,36 @@ describe('Phase 5: Post-Tuning (Manual Drag-and-Drop validation)', () => {
     const targetDay = subjectA.assignedDay;
     const targetTime = subjectA.assignedTime;
 
-    // Try moving Subject B to the same time as Subject A for Year 2 (in a free room Room_Z)
-    const result = validateMove(subjectB, targetDay, targetTime, 'Room_Z');
+    // Try moving Subject B to the same time as Subject A for Year 2
+    const result = validateMove(subjectB, targetDay, targetTime);
 
     expect(result.valid).toBe(false);
     expect(result.success).toBe(false);
     expect(result.error).toBe('Year Collision');
+  });
 
-    // Subject B retains original assignment
-    expect(subjectB.reqRoom).toBe('ComputerLab');
+  test('validateMove strictly rejects moving locked compulsory subjects with guard clause', () => {
+    const lockedSubject = new Subject({
+      courseId: 'ENE220',
+      section: 1,
+      teacherId: 'T_Sompong',
+      yearLevel: 2,
+      hours: 3,
+      isLocked: true,
+      reqDay: 2,
+      reqStartTime: 0,
+      assignedDay: 2,
+      assignedTime: 0
+    });
+
+    const result = validateMove(lockedSubject, 1, 4);
+    expect(result.valid).toBe(false);
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('Cannot move a locked compulsory subject.');
+
+    // Assignment must not change
+    expect(lockedSubject.assignedDay).toBe(2);
+    expect(lockedSubject.assignedTime).toBe(0);
   });
 
   test('validateMove rejects out-of-bounds moves', () => {
@@ -690,14 +748,12 @@ describe('Phase 5: Post-Tuning (Manual Drag-and-Drop validation)', () => {
     const subA = new Subject({
       courseId: 'SUB_A',
       teacherId: 'T_Alpha',
-      reqRoom: 'Room_1',
       yearLevel: 1,
       hours: 2
     });
     const subB = new Subject({
       courseId: 'SUB_B',
       teacherId: 'T_Beta',
-      reqRoom: 'Room_2',
       yearLevel: 3,
       hours: 2
     });
