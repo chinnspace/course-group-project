@@ -4,6 +4,7 @@ import path from 'path';
 import url from 'url';
 import { fileURLToPath } from 'url';
 import { Subject } from './models/Subject.js';
+import { LinkedList } from './models/LinkedList.js';
 import { BST, setActiveBST } from './models/BST.js';
 import { parseSubjectsCSV, parseTeachersCSV } from './core/csvParser.js';
 import {
@@ -73,7 +74,7 @@ export function extractFileContent(req) {
     const contentType = req.headers['content-type'] || '';
     if (contentType.includes('multipart/form-data')) {
       const boundaryMatch = contentType.match(/boundary=([^;]+)/i);
-      const boundary = boundaryMatch ? '--' + boundaryMatch[1].trim() : null;
+      const boundary = boundaryMatch ? '--' + boundaryMatch[1].trim().replace(/^"|"$/g, '') : null;
       if (boundary && raw.includes(boundary)) {
         const parts = raw.split(boundary);
         for (const part of parts) {
@@ -92,6 +93,105 @@ export function extractFileContent(req) {
     return raw;
   }
   return '';
+}
+
+/**
+ * Extracts one or more CSV payloads (`subjectsCsv` / `teachersCsv`) from
+ * multipart/form-data, JSON body, or raw text/csv requests.
+ *
+ * @param {express.Request} req
+ * @returns {{ subjectsCsv: string|null, teachersCsv: string|null }}
+ */
+export function extractUploadedCSVs(req) {
+  let subjectsCsv = null;
+  let teachersCsv = null;
+
+  if (!req) return { subjectsCsv, teachersCsv };
+
+  const classifyByContent = (text) => {
+    const firstLine = String(text || '').trim().split(/\r?\n/)[0].toLowerCase();
+    if (firstLine.includes('courseid')) return 'subjects';
+    if (firstLine.includes('teacherid')) return 'teachers';
+    return null;
+  };
+
+  if (typeof req.body === 'string') {
+    const kind = classifyByContent(req.body);
+    if (kind === 'subjects') subjectsCsv = req.body;
+    else if (kind === 'teachers') teachersCsv = req.body;
+    return { subjectsCsv, teachersCsv };
+  }
+
+  if (Buffer.isBuffer(req.body)) {
+    const raw = req.body.toString('utf-8');
+    const contentType = req.headers['content-type'] || '';
+    if (contentType.includes('multipart/form-data')) {
+      const boundaryMatch = contentType.match(/boundary=([^;]+)/i);
+      const boundary = boundaryMatch ? '--' + boundaryMatch[1].trim().replace(/^"|"$/g, '') : null;
+      if (boundary && raw.includes(boundary)) {
+        const parts = raw.split(boundary);
+        for (const part of parts) {
+          const headerEnd = part.indexOf('\r\n\r\n');
+          if (headerEnd === -1) continue;
+          const headersPart = part.slice(0, headerEnd);
+          let content = part.slice(headerEnd + 4);
+          if (content.endsWith('\r\n--')) content = content.slice(0, -4);
+          else if (content.endsWith('\r\n')) content = content.slice(0, -2);
+
+          const trimmed = content.trim();
+          if (!trimmed) continue;
+
+          const nameMatch = headersPart.match(/name="([^"]+)"/i);
+          const filenameMatch = headersPart.match(/filename="([^"]+)"/i);
+          const fieldName = (nameMatch ? nameMatch[1] : '').toLowerCase();
+          const fileName = (filenameMatch ? filenameMatch[1] : '').toLowerCase();
+
+          if (fieldName.includes('subject') || fileName.includes('subject')) {
+            subjectsCsv = trimmed;
+          } else if (fieldName.includes('teacher') || fileName.includes('teacher')) {
+            teachersCsv = trimmed;
+          } else {
+            const detected = classifyByContent(trimmed);
+            if (detected === 'subjects') subjectsCsv = trimmed;
+            else if (detected === 'teachers') teachersCsv = trimmed;
+          }
+        }
+        return { subjectsCsv, teachersCsv };
+      }
+    }
+
+    const kind = classifyByContent(raw);
+    if (kind === 'subjects') subjectsCsv = raw;
+    else if (kind === 'teachers') teachersCsv = raw;
+    return { subjectsCsv, teachersCsv };
+  }
+
+  if (req.body && typeof req.body === 'object') {
+    if (typeof req.body.subjectsCsv === 'string' && req.body.subjectsCsv.trim()) {
+      subjectsCsv = req.body.subjectsCsv;
+    } else if (typeof req.body.subjects === 'string' && req.body.subjects.trim()) {
+      subjectsCsv = req.body.subjects;
+    }
+
+    if (typeof req.body.teachersCsv === 'string' && req.body.teachersCsv.trim()) {
+      teachersCsv = req.body.teachersCsv;
+    } else if (typeof req.body.teachers === 'string' && req.body.teachers.trim()) {
+      teachersCsv = req.body.teachers;
+    }
+
+    if (!subjectsCsv && !teachersCsv && typeof req.body.content === 'string') {
+      const explicitType = String(req.body.type || '').toLowerCase();
+      if (explicitType === 'subjects') subjectsCsv = req.body.content;
+      else if (explicitType === 'teachers') teachersCsv = req.body.content;
+      else {
+        const detected = classifyByContent(req.body.content);
+        if (detected === 'subjects') subjectsCsv = req.body.content;
+        else if (detected === 'teachers') teachersCsv = req.body.content;
+      }
+    }
+  }
+
+  return { subjectsCsv, teachersCsv };
 }
 
 function resolveSubjectPath(customPath) {
@@ -413,28 +513,30 @@ app.get('/api/teachers', (req, res) => {
       teacherMap.get(t.teacherId).unavailableSlotsCount++;
     }
 
-    if (activeSubjectsList) {
-      for (const s of activeSubjectsList) {
-        if (s.teacherId && !teacherMap.has(s.teacherId)) {
-          teacherMap.set(s.teacherId, {
-            id: s.teacherId,
-            name: s.teacherId,
+    const addTeacherFromSubject = (sub) => {
+      const list = [sub.teacherId, ...(Array.isArray(sub.coTeachers) ? sub.coTeachers : [])];
+      for (const rawId of list) {
+        const tId = rawId ? String(rawId).trim() : '';
+        if (tId && !teacherMap.has(tId)) {
+          teacherMap.set(tId, {
+            id: tId,
+            name: tId,
             unavailableSlotsCount: 0
           });
         }
+      }
+    };
+
+    if (activeSubjectsList) {
+      for (const s of activeSubjectsList) {
+        addTeacherFromSubject(s);
       }
     } else {
       const finalSubjectsPath = resolveSubjectPath(currentSubjectsCsvPath);
       if (fs.existsSync(finalSubjectsPath)) {
         const subs = parseSubjectsCSV(finalSubjectsPath);
         for (const s of subs) {
-          if (s.teacherId && !teacherMap.has(s.teacherId)) {
-            teacherMap.set(s.teacherId, {
-              id: s.teacherId,
-              name: s.teacherId,
-              unavailableSlotsCount: 0
-            });
-          }
+          addTeacherFromSubject(s);
         }
       }
     }
@@ -586,6 +688,40 @@ app.get('/api/search/:courseId', (req, res) => {
 });
 
 /**
+ * GET /api/export/csv/teacher/:teacherId
+ * Generates and downloads a CSV file of the scheduled timetable for a specific teacher.
+ */
+app.get('/api/export/csv/teacher/:teacherId', (req, res) => {
+  try {
+    const { teacherId } = req.params;
+    if (!teacherId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Teacher ID parameter is required.'
+      });
+    }
+
+    if (!activeBST) {
+      executeAutoSchedule();
+    }
+
+    const subjects = activeBST ? activeBST.getScheduleByTeacher(teacherId) : [];
+    const csvContent = exportScheduleToCSV('all', subjects);
+    const safeTeacher = String(teacherId).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const filename = `timetable_teacher_${safeTeacher}.csv`;
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.send(csvContent);
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+/**
  * GET /api/export/csv/:year
  * Generates and downloads a CSV file of the scheduled timetable for a year or all years.
  */
@@ -603,6 +739,224 @@ app.get('/api/export/csv/:year', (req, res) => {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     return res.send(csvContent);
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+/**
+ * Builds a serializable full workspace snapshot (subjects, locks, bitmasks, teacherUnavailabilities).
+ */
+function buildWorkspaceSnapshot() {
+  if (!activeBST || !activeSubjectsList) {
+    executeAutoSchedule();
+  }
+
+  const subjects = activeSubjectsList
+    ? activeSubjectsList.toArray().map((s) => ({
+        courseId: s.courseId,
+        courseName: s.courseName,
+        teacherId: s.teacherId,
+        section: s.section,
+        hours: s.hours,
+        yearLevel: s.yearLevel,
+        courseType: s.courseType,
+        isLocked: Boolean(s.isLocked),
+        reqDay: s.reqDay,
+        reqStartTime: s.reqStartTime,
+        assignedDay: s.assignedDay,
+        assignedTime: s.assignedTime,
+        isJointSession: Boolean(s.isJointSession),
+        coTeachers: Array.isArray(s.coTeachers) ? [...s.coTeachers] : []
+      }))
+    : [];
+
+  const serializedTeacherTimetable = {};
+  for (const [tId, mask] of Object.entries(teacherTimetable)) {
+    serializedTeacherTimetable[tId] = typeof mask === 'bigint' ? mask.toString() : String(mask);
+  }
+
+  const serializedYearTimetable = Array.from(yearTimetable).map((mask) =>
+    typeof mask === 'bigint' ? mask.toString() : String(mask)
+  );
+
+  const finalTeachersPath = resolveTeacherPath(currentTeachersCsvPath);
+  const teacherUnavailabilities = fs.existsSync(finalTeachersPath)
+    ? parseTeachersCSV(finalTeachersPath)
+    : [];
+
+  return {
+    version: '2.0',
+    exportedAt: new Date().toISOString(),
+    totalSubjects: subjects.length,
+    subjects,
+    locks: {
+      subjectLocks: pendingSubjectLocks.map((l) => ({ ...l })),
+      teacherBlocks: pendingTeacherBlocks.map((b) => ({ ...b }))
+    },
+    teacherUnavailabilities,
+    bitmasks: {
+      teacherTimetable: serializedTeacherTimetable,
+      yearTimetable: serializedYearTimetable
+    },
+    sources: {
+      subjectsCsvPath: currentSubjectsCsvPath,
+      teachersCsvPath: currentTeachersCsvPath
+    }
+  };
+}
+
+/**
+ * GET /api/workspace/export
+ * Returns the full workspace state (subjects, assignments, locks, BigInt bitmasks)
+ * as JSON (and sets download headers when ?download=1).
+ */
+app.get('/api/workspace/export', (req, res) => {
+  try {
+    const snapshot = buildWorkspaceSnapshot();
+    if (req.query.download === '1' || req.query.download === 'true') {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="workspace.json"');
+    }
+    return res.json(snapshot);
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+/**
+ * POST /api/workspace/load
+ * Restores full workspace state (subjects, assignments, locks, bitmasks),
+ * rebuilds BigInt bitmasks, LinkedList, BST, and secondary indexes.
+ */
+app.post('/api/workspace/load', (req, res) => {
+  try {
+    const rawBody = req.body?.workspace || req.body;
+    if (!rawBody || !Array.isArray(rawBody.subjects)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid workspace payload: "subjects" array is required.'
+      });
+    }
+
+    // 1. Reset active bitmask state
+    resetTimetables();
+
+    // 2. Restore pending locks and teacher blocks
+    const locksObj = rawBody.locks || {};
+    pendingSubjectLocks = Array.isArray(locksObj.subjectLocks)
+      ? locksObj.subjectLocks.map((l) => ({ ...l }))
+      : Array.isArray(rawBody.subjectLocks)
+        ? rawBody.subjectLocks.map((l) => ({ ...l }))
+        : [];
+    pendingTeacherBlocks = Array.isArray(locksObj.teacherBlocks)
+      ? locksObj.teacherBlocks.map((b) => ({ ...b }))
+      : Array.isArray(rawBody.teacherBlocks)
+        ? rawBody.teacherBlocks.map((b) => ({ ...b }))
+        : [];
+
+    // 3. Restore or rebuild BigInt bitmasks
+    if (rawBody.bitmasks) {
+      if (rawBody.bitmasks.teacherTimetable && typeof rawBody.bitmasks.teacherTimetable === 'object') {
+        for (const [tId, maskStr] of Object.entries(rawBody.bitmasks.teacherTimetable)) {
+          teacherTimetable[tId] = BigInt(maskStr);
+        }
+      }
+      if (Array.isArray(rawBody.bitmasks.yearTimetable)) {
+        for (let i = 0; i < rawBody.bitmasks.yearTimetable.length && i < yearTimetable.length; i++) {
+          yearTimetable[i] = BigInt(rawBody.bitmasks.yearTimetable[i]);
+        }
+      }
+    } else if (Array.isArray(rawBody.teacherUnavailabilities)) {
+      preBlockTeacherUnavailability(rawBody.teacherUnavailabilities);
+    }
+
+    // Ensure custom teacher blocks are present in teacherTimetable
+    for (const block of pendingTeacherBlocks) {
+      if (block && block.teacherId) {
+        const mask = createSlotMask(block.day, block.startTime, block.hours || 1);
+        teacherTimetable[block.teacherId] = (teacherTimetable[block.teacherId] || 0n) | mask;
+      }
+    }
+
+    // 4. Reconstruct Subject LinkedList and re-assert assigned/locked slot bitmasks
+    const nextSubjectsList = new LinkedList();
+    const nextBST = new BST();
+    let scheduledCount = 0;
+
+    for (const item of rawBody.subjects) {
+      const sub = new Subject({
+        courseId: item.courseId,
+        courseName: item.courseName,
+        teacherId: item.teacherId,
+        section: item.section,
+        hours: item.hours,
+        yearLevel: item.yearLevel,
+        courseType: item.courseType,
+        isLocked: item.isLocked,
+        reqDay: item.reqDay,
+        reqStartTime: item.reqStartTime,
+        assignedDay: item.assignedDay,
+        assignedTime: item.assignedTime,
+        isJointSession: item.isJointSession,
+        coTeachers: item.coTeachers
+      });
+
+      const hasAssigned =
+        sub.assignedDay !== null &&
+        sub.assignedDay !== undefined &&
+        sub.assignedDay !== -1 &&
+        sub.assignedTime !== null &&
+        sub.assignedTime !== undefined &&
+        sub.assignedTime !== -1;
+
+      if (hasAssigned) {
+        const mask = createSlotMask(sub.assignedDay, sub.assignedTime, sub.hours || 1);
+        assignSlot(sub, mask);
+        scheduledCount++;
+      } else if (sub.isLocked && sub.reqDay >= 0 && sub.reqStartTime >= 0) {
+        sub.assignedDay = sub.reqDay;
+        sub.assignedTime = sub.reqStartTime;
+        const mask = createSlotMask(sub.reqDay, sub.reqStartTime, sub.hours || 1);
+        assignSlot(sub, mask);
+        scheduledCount++;
+      }
+
+      nextSubjectsList.append(sub);
+      nextBST.insert(sub);
+    }
+
+    activeSubjectsList = nextSubjectsList;
+    activeBST = nextBST;
+    setActiveBST(activeBST);
+
+    return res.json({
+      success: true,
+      message: 'Workspace restored and BigInt bitmasks + BST indexes rebuilt successfully.',
+      totalSubjects: activeSubjectsList.size,
+      scheduledCount,
+      locksCount: pendingSubjectLocks.length + pendingTeacherBlocks.length,
+      subjects: activeSubjectsList.toArray().map((s) => ({
+        courseId: s.courseId,
+        courseName: s.courseName,
+        teacherId: s.teacherId,
+        section: s.section,
+        hours: s.hours,
+        yearLevel: s.yearLevel,
+        courseType: s.courseType,
+        isLocked: s.isLocked,
+        isJointSession: Boolean(s.isJointSession),
+        coTeachers: Array.isArray(s.coTeachers) ? s.coTeachers : [],
+        assignedDay: s.assignedDay,
+        assignedTime: s.assignedTime
+      }))
+    });
   } catch (error) {
     return res.status(500).json({
       success: false,
@@ -659,6 +1013,87 @@ app.post('/api/schedule/load', (req, res) => {
     });
   } catch (error) {
     return res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+/**
+ * POST /api/upload
+ * Unified CSV upload endpoint accepting subjects.csv and/or teachers.csv via
+ * multipart/form-data, JSON ({ subjectsCsv, teachersCsv }), or raw text/csv.
+ * Validates headers, writes to data/, and dynamically reloads scheduler state without server restart.
+ */
+app.post('/api/upload', (req, res) => {
+  try {
+    const { subjectsCsv, teachersCsv } = extractUploadedCSVs(req);
+
+    if (!subjectsCsv && !teachersCsv) {
+      return res.status(400).json({
+        success: false,
+        error: 'No valid CSV content provided. Upload subjects.csv and/or teachers.csv with CourseID / TeacherID headers.'
+      });
+    }
+
+    const dataDir = path.join(__dirname, '../data');
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+
+    let subjectsRecordsCount = null;
+    let teachersRecordsCount = null;
+
+    if (subjectsCsv) {
+      const trimmedSubjects = subjectsCsv.trim();
+      const firstLine = trimmedSubjects.split(/\r?\n/)[0];
+      if (!firstLine.toLowerCase().includes('courseid')) {
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid subjects CSV format: Header must contain "CourseID".'
+        });
+      }
+      fs.writeFileSync(path.join(dataDir, 'subjects.csv'), trimmedSubjects, 'utf-8');
+      currentSubjectsCsvPath = 'data/subjects.csv';
+      pendingSubjectLocks = [];
+      subjectsRecordsCount = Math.max(0, trimmedSubjects.split(/\r?\n/).filter((l) => l.trim().length > 0).length - 1);
+    }
+
+    if (teachersCsv) {
+      const trimmedTeachers = teachersCsv.trim();
+      const firstLine = trimmedTeachers.split(/\r?\n/)[0];
+      if (!firstLine.toLowerCase().includes('teacherid')) {
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid teachers CSV format: Header must contain "TeacherID".'
+        });
+      }
+      fs.writeFileSync(path.join(dataDir, 'teachers.csv'), trimmedTeachers, 'utf-8');
+      currentTeachersCsvPath = 'data/teachers.csv';
+      pendingTeacherBlocks = [];
+      teachersRecordsCount = Math.max(0, trimmedTeachers.split(/\r?\n/).filter((l) => l.trim().length > 0).length - 1);
+    }
+
+    // Dynamically reload scheduler state, bitmasks, and BST indexes without server restart
+    const solved = executeAutoSchedule({ reset: true });
+    if (!solved) {
+      return res.status(409).json({
+        success: false,
+        error: 'CSVs saved, but no collision-free schedule could be generated from the uploaded constraints.'
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: 'CSV dataset(s) uploaded and scheduler state reloaded successfully.',
+      uploadedSubjects: Boolean(subjectsCsv),
+      uploadedTeachers: Boolean(teachersCsv),
+      subjectsRecordsCount,
+      teachersRecordsCount,
+      totalSubjects: activeSubjectsList ? activeSubjectsList.size : 0
+    });
+  } catch (error) {
+    return res.status(400).json({
       success: false,
       error: error.message
     });

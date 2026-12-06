@@ -981,6 +981,12 @@ body {
   color: #dc2626;
 }
 
+.upload-combined-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.25rem;
+}
+
 /* Constraint Type Tabs */
 .constraint-type-tabs {
   display: flex;
@@ -1172,5 +1178,146 @@ body {
   }
   .search-box {
     flex: 1;
+  }
+}
+
+/* ==========================================================================
+   Print / Save PDF Rules (Landscape A4 Formatting)
+   ========================================================================== */
+@page {
+  size: A4 landscape;
+  margin: 10mm;
+}
+
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+  }
+
+  /* Hide control panels, navigation headers, modals, banners, and footers */
+  .app-header,
+  .teacher-filter-card,
+  .controls-bar,
+  .search-result-panel,
+  .notification-banner,
+  .modal-backdrop,
+  .app-footer,
+  button,
+  input,
+  select {
+    display: none !important;
+  }
+
+  .main-container {
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .timetable-card {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+  }
+
+  .timetable-header-info {
+    margin-bottom: 8px !important;
+    padding-bottom: 6px !important;
+    border-bottom: 2px solid #cbd5e1 !important;
+  }
+
+  .timetable-header-info h2 {
+    font-size: 14pt !important;
+  }
+
+  .timetable-scroll-area {
+    overflow: visible !important;
+    border: 1px solid #94a3b8 !important;
+    border-radius: 0 !important;
+    width: 100% !important;
+  }
+
+  .timetable-table {
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: fixed !important;
+    border-collapse: collapse !important;
+  }
+
+  .timetable-table th,
+  .timetable-table td {
+    border: 1px solid #cbd5e1 !important;
+    min-width: 0 !important;
+    padding: 2px !important;
+  }
+
+  .grid-header-corner,
+  .grid-day-label {
+    position: static !important;
+    width: 72px !important;
+    min-width: 72px !important;
+    font-size: 7.5pt !important;
+    padding: 4px !important;
+  }
+
+  .grid-header-slot {
+    position: static !important;
+    min-width: 0 !important;
+    font-size: 6.5pt !important;
+    padding: 4px 2px !important;
+  }
+
+  .grid-header-slot .slot-hour {
+    font-size: 6.2pt !important;
+    line-height: 1.1 !important;
+  }
+
+  .grid-header-slot .slot-label {
+    font-size: 5.8pt !important;
+  }
+
+  .grid-day-row {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .grid-slot-cell {
+    min-width: 0 !important;
+    min-height: 62px !important;
+    height: auto !important;
+  }
+
+  .course-card {
+    min-height: 56px !important;
+    padding: 3px 4px !important;
+    box-shadow: none !important;
+    border-width: 1px !important;
+    break-inside: avoid !important;
+  }
+
+  .course-id {
+    font-size: 7pt !important;
+  }
+
+  .section-tag,
+  .course-name,
+  .card-bottom,
+  .time-info,
+  .teacher-info {
+    font-size: 6pt !important;
+    line-height: 1.15 !important;
   }
 }

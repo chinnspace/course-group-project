@@ -29,14 +29,21 @@
         </div>
 
         <!-- Persistence & Export Actions -->
-        <button id="exportCsvBtn" class="btn btn-secondary" title="Download Timetable CSV">
+        <button id="exportCsvBtn" class="btn btn-secondary" title="Download Current Timetable CSV (Year or Teacher)">
           <span class="btn-icon">📥</span> Export CSV
         </button>
-        <button id="saveStateBtn" class="btn btn-secondary" title="Save Schedule State">
-          <span class="btn-icon">💾</span> Save State
+        <button id="printPdfBtn" class="btn btn-secondary" title="Print or Save Timetable as Landscape A4 PDF">
+          <span class="btn-icon">🖨️</span> Print / Save PDF
         </button>
-        <button id="loadStateBtn" class="btn btn-secondary" title="Load Schedule State">
-          <span class="btn-icon">📂</span> Load State
+        <button id="saveWorkspaceBtn" class="btn btn-secondary" title="Download workspace.json & Auto-Save to Browser">
+          <span class="btn-icon">💾</span> Save Workspace
+        </button>
+        <button id="loadWorkspaceBtn" class="btn btn-secondary" title="Load workspace.json & Rebuild Schedule">
+          <span class="btn-icon">📂</span> Load Workspace
+        </button>
+        <input type="file" id="workspaceFileInput" accept=".json,application/json" class="hidden" />
+        <button id="restoreLocalWorkspaceBtn" class="btn btn-secondary hidden" title="Restore Auto-Saved Workspace from localStorage">
+          <span class="btn-icon">♻️</span> Restore Auto-Save
         </button>
 
         <!-- Advanced Input & Pre-Assignment Constraints -->
@@ -191,6 +198,12 @@
               </div>
               <div id="teachersUploadStatus" class="upload-status-text"></div>
             </div>
+          </div>
+
+          <div class="upload-combined-actions">
+            <button id="uploadReloadAllBtn" class="btn btn-primary" type="button">
+              <span class="btn-icon">📤</span> Upload Selected CSV(s) &amp; Reload Scheduler
+            </button>
           </div>
         </div>
 

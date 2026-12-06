@@ -20,16 +20,17 @@ import {
 import { app, executeAutoSchedule } from '../src/server.js';
 import http from 'http';
 
-function request(method, url, body = null) {
+function request(method, url, body = null, headers = {}) {
   return new Promise((resolve, reject) => {
     const req = new http.IncomingMessage();
     req.method = method.toUpperCase();
     req.url = url;
     req.headers = {
       'content-type': 'application/json',
-      accept: '*/*'
+      accept: '*/*',
+      ...headers
     };
-    if (body) {
+    if (body !== null) {
       req.body = body;
     }
 
@@ -266,5 +267,158 @@ describe('Phase 8: State Persistence and File Exporting', () => {
     const yearRes = await request('GET', '/api/schedule/year/2');
     expect(yearRes.status).toBe(200);
     expect(yearRes.body.subjects).toHaveLength(6);
+  });
+
+  test('GET /api/export/csv/teacher/:teacherId downloads CSV filtered by specific teacher', async () => {
+    executeAutoSchedule();
+
+    const res = await request('GET', '/api/export/csv/teacher/T_Wichai');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+    expect(res.headers['content-disposition']).toContain('timetable_teacher_T_Wichai.csv');
+    expect(res.text).toContain('ENE210');
+    expect(res.text).toContain('ENE310');
+    expect(res.text).not.toContain('GEN101');
+  });
+
+  test('GET /api/workspace/export and POST /api/workspace/load restore subjects, locks, BigInt bitmasks, and BST indexes', async () => {
+    executeAutoSchedule();
+
+    const exportRes = await request('GET', '/api/workspace/export?download=1');
+    expect(exportRes.status).toBe(200);
+    expect(exportRes.headers['content-disposition']).toContain('workspace.json');
+    expect(exportRes.body.totalSubjects).toBe(25);
+    expect(Array.isArray(exportRes.body.subjects)).toBe(true);
+    expect(exportRes.body.locks).toBeDefined();
+    expect(exportRes.body.bitmasks).toBeDefined();
+
+    // Load a custom workspace state and ensure bitmasks + BST indexes rebuild accurately
+    resetTimetables();
+    const customWorkspace = {
+      version: '2.0',
+      subjects: [
+        {
+          courseId: 'WS101',
+          courseName: 'Workspace Systems',
+          teacherId: 'T_WsAlpha',
+          coTeachers: ['T_WsCo'],
+          section: 1,
+          hours: 3,
+          yearLevel: 1,
+          courseType: 'Department',
+          isLocked: false,
+          assignedDay: 2,
+          assignedTime: 4,
+          isJointSession: false
+        },
+        {
+          courseId: 'WS102',
+          courseName: 'Workspace Algorithms',
+          teacherId: 'T_WsBeta',
+          section: 1,
+          hours: 2,
+          yearLevel: 1,
+          courseType: 'Compulsory',
+          isLocked: true,
+          reqDay: 0,
+          reqStartTime: 0,
+          assignedDay: 0,
+          assignedTime: 0
+        }
+      ],
+      locks: {
+        subjectLocks: [
+          { courseId: 'WS102', section: 1, day: 0, startTime: 0, hours: 2, yearLevel: 1, teacherId: 'T_WsBeta' }
+        ],
+        teacherBlocks: [
+          { teacherId: 'T_WsBeta', day: 4, startTime: 0, hours: 4 }
+        ]
+      }
+    };
+
+    const loadRes = await request('POST', '/api/workspace/load', customWorkspace);
+    expect(loadRes.status).toBe(200);
+    expect(loadRes.body.success).toBe(true);
+    expect(loadRes.body.totalSubjects).toBe(2);
+    expect(loadRes.body.scheduledCount).toBe(2);
+
+    // Verify BST and Secondary Indexes rebuilt
+    const year1Res = await request('GET', '/api/schedule/year/1');
+    expect(year1Res.status).toBe(200);
+    expect(year1Res.body.subjects.map((s) => s.courseId)).toEqual(['WS101', 'WS102']);
+
+    const coTeacherRes = await request('GET', '/api/schedule/teacher/T_WsCo');
+    expect(coTeacherRes.status).toBe(200);
+    expect(coTeacherRes.body.subjects).toHaveLength(1);
+    expect(coTeacherRes.body.subjects[0].courseId).toBe('WS101');
+
+    // Verify BigInt bitmasks rebuilt: moving WS101 to Year 1's WS102 slot (Day 0, Slot 0) must collide!
+    const collideRes = await request('POST', '/api/schedule/move', {
+      courseId: 'WS101',
+      section: 1,
+      newDay: 0,
+      newStartTime: 0
+    });
+    expect(collideRes.status).toBe(409);
+    expect(collideRes.body.error).toBe('Year Collision');
+  });
+
+  test('POST /api/upload accepts CSVs (multipart & JSON) and dynamically reloads scheduler state without server restart', async () => {
+    const customSubjectsPath = path.resolve(process.cwd(), 'data/subjects.csv');
+    const customTeachersPath = path.resolve(process.cwd(), 'data/teachers.csv');
+
+    try {
+      // 1. Reject invalid upload
+      const badRes = await request('POST', '/api/upload', { subjectsCsv: 'BadHeader\n1' });
+      expect(badRes.status).toBe(400);
+      expect(badRes.body.success).toBe(false);
+
+      // 2. Multipart upload with both subjects.csv and teachers.csv
+      const subjectsCsv = [
+        'CourseID,CourseName,TeacherID,Hours,Sections,YearLevel,CourseType,LockDay,LockStartTime,IsJointSession,CoTeachers',
+        'DYN101,Dynamic Systems,T_Dyn,3,1,1,Department,-1,-1,false,'
+      ].join('\n');
+
+      const teachersCsv = [
+        'TeacherID,TeacherName,UnavailableDay,UnavailableStartTime,UnavailableHours',
+        'T_Dyn,Dr. Dynamic,0,0,16'
+      ].join('\n');
+
+      const boundary = '----TestBoundary12345';
+      const multipartPayload = Buffer.from(
+        `--${boundary}\r\n` +
+        `Content-Disposition: form-data; name="subjects"; filename="subjects.csv"\r\n` +
+        `Content-Type: text/csv\r\n\r\n` +
+        `${subjectsCsv}\r\n` +
+        `--${boundary}\r\n` +
+        `Content-Disposition: form-data; name="teachers"; filename="teachers.csv"\r\n` +
+        `Content-Type: text/csv\r\n\r\n` +
+        `${teachersCsv}\r\n` +
+        `--${boundary}--\r\n`,
+        'utf-8'
+      );
+
+      const uploadRes = await request('POST', '/api/upload', multipartPayload, {
+        'content-type': `multipart/form-data; boundary=${boundary}`
+      });
+
+      expect(uploadRes.status).toBe(200);
+      expect(uploadRes.body.success).toBe(true);
+      expect(uploadRes.body.uploadedSubjects).toBe(true);
+      expect(uploadRes.body.uploadedTeachers).toBe(true);
+      expect(uploadRes.body.totalSubjects).toBe(1);
+
+      // Immediately query schedule without server restart: DYN101 must be scheduled and avoid Day 0 (blocked for T_Dyn)
+      const year1Res = await request('GET', '/api/schedule/year/1');
+      expect(year1Res.status).toBe(200);
+      expect(year1Res.body.subjects).toHaveLength(1);
+      expect(year1Res.body.subjects[0].courseId).toBe('DYN101');
+      expect(year1Res.body.subjects[0].assignedDay).not.toBe(0);
+    } finally {
+      if (fs.existsSync(customSubjectsPath)) fs.unlinkSync(customSubjectsPath);
+      if (fs.existsSync(customTeachersPath)) fs.unlinkSync(customTeachersPath);
+      await request('POST', '/api/preassign/clear');
+      executeAutoSchedule({ reset: true });
+    }
   });
 });

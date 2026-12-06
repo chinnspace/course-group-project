@@ -5,6 +5,7 @@
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 const TOTAL_SLOTS = 16;
+const WORKSPACE_STORAGE_KEY = 'smartschedule_workspace';
 
 let viewMode = 'year'; // 'year' or 'teacher'
 let currentYear = 2;
@@ -20,8 +21,11 @@ const currentYearTitle = document.getElementById('currentYearTitle');
 const courseCountBadge = document.getElementById('courseCountBadge');
 const autoScheduleBtn = document.getElementById('autoScheduleBtn');
 const exportCsvBtn = document.getElementById('exportCsvBtn');
-const saveStateBtn = document.getElementById('saveStateBtn');
-const loadStateBtn = document.getElementById('loadStateBtn');
+const printPdfBtn = document.getElementById('printPdfBtn');
+const saveWorkspaceBtn = document.getElementById('saveWorkspaceBtn');
+const loadWorkspaceBtn = document.getElementById('loadWorkspaceBtn');
+const workspaceFileInput = document.getElementById('workspaceFileInput');
+const restoreLocalWorkspaceBtn = document.getElementById('restoreLocalWorkspaceBtn');
 const openConstraintsBtn = document.getElementById('openConstraintsBtn');
 const constraintsModal = document.getElementById('constraintsModal');
 const closeConstraintsBtn = document.getElementById('closeConstraintsBtn');
@@ -31,6 +35,7 @@ const subjectsUploadStatus = document.getElementById('subjectsUploadStatus');
 const uploadTeachersBtn = document.getElementById('uploadTeachersBtn');
 const teachersFileInput = document.getElementById('teachersFileInput');
 const teachersUploadStatus = document.getElementById('teachersUploadStatus');
+const uploadReloadAllBtn = document.getElementById('uploadReloadAllBtn');
 
 // Teacher Filter Panel Elements
 const teacherCheckboxesContainer = document.getElementById('teacherCheckboxesContainer');
@@ -71,6 +76,7 @@ const tabButtons = document.querySelectorAll('.tab-btn');
  */
 document.addEventListener('DOMContentLoaded', async () => {
   setupEventListeners();
+  updateRestoreLocalButtonVisibility();
   await fetchTeachers();
   loadYearSchedule(currentYear);
 });
@@ -92,10 +98,17 @@ function setupEventListeners() {
   // Auto-schedule button
   autoScheduleBtn.addEventListener('click', handleAutoSchedule);
 
-  // Export & Persistence buttons
+  // Export, Print PDF & Workspace Persistence buttons
   if (exportCsvBtn) exportCsvBtn.addEventListener('click', handleExportCSV);
-  if (saveStateBtn) saveStateBtn.addEventListener('click', handleSaveState);
-  if (loadStateBtn) loadStateBtn.addEventListener('click', handleLoadState);
+  if (printPdfBtn) printPdfBtn.addEventListener('click', handlePrintPDF);
+  if (saveWorkspaceBtn) saveWorkspaceBtn.addEventListener('click', handleSaveWorkspace);
+  if (loadWorkspaceBtn && workspaceFileInput) {
+    loadWorkspaceBtn.addEventListener('click', () => workspaceFileInput.click());
+    workspaceFileInput.addEventListener('change', handleLoadWorkspaceFile);
+  }
+  if (restoreLocalWorkspaceBtn) {
+    restoreLocalWorkspaceBtn.addEventListener('click', handleRestoreLocalWorkspace);
+  }
 
   // Constraints Modal open/close
   if (openConstraintsBtn) {
@@ -119,9 +132,10 @@ function setupEventListeners() {
     });
   }
 
-  // Upload buttons
-  if (uploadSubjectsBtn) uploadSubjectsBtn.addEventListener('click', handleUploadSubjects);
-  if (uploadTeachersBtn) uploadTeachersBtn.addEventListener('click', handleUploadTeachers);
+  // Upload buttons (via POST /api/upload with dynamic scheduler reload)
+  if (uploadSubjectsBtn) uploadSubjectsBtn.addEventListener('click', () => handleUploadViaApi('subjects'));
+  if (uploadTeachersBtn) uploadTeachersBtn.addEventListener('click', () => handleUploadViaApi('teachers'));
+  if (uploadReloadAllBtn) uploadReloadAllBtn.addEventListener('click', () => handleUploadViaApi('both'));
 
   // Constraint Tab pills
   if (tabSubjectLock && tabTeacherBlock) {
@@ -601,10 +615,15 @@ function createCourseCard(course) {
   const hours = course.hours || 1;
   const timeRangeFormatted = formatTimeSlotRange(course.assignedTime, hours);
 
+  const teachersDisplay =
+    Array.isArray(course.coTeachers) && course.coTeachers.length > 0
+      ? `${course.teacherId}, ${course.coTeachers.join(', ')}`
+      : course.teacherId;
+
   const secondaryTag =
     viewMode === 'teacher'
       ? `<span class="teacher-info">🎓 Year ${course.yearLevel}</span>`
-      : `<span class="teacher-info">👤 ${course.teacherId}</span>`;
+      : `<span class="teacher-info">👤 ${teachersDisplay}</span>`;
 
   const lockIconHtml = isLocked
     ? `<span class="lock-indicator" title="Locked Compulsory Course">🔒</span>`
@@ -710,8 +729,9 @@ async function handleDrop(e) {
         'success',
         `Moved ${draggedCourseData.courseId} (Sec ${draggedCourseData.section}) to ${DAYS[targetDay]} (${formatTimeSlotRange(targetTime, draggedCourseData.hours)}).`
       );
-      // Reload updated schedule
+      // Reload updated schedule and auto-save workspace snapshot to localStorage
       refreshCurrentView();
+      autoSaveWorkspaceToLocalStorage();
     } else {
       // Collision detected -> Alert user and revert card
       const errorMsg = result.error || result.message || 'Collision detected!';
@@ -758,6 +778,7 @@ async function handleAutoSchedule() {
     if (data.success) {
       showNotification('success', 'Automated schedule solved and BST indexed with zero collisions!');
       refreshCurrentView();
+      autoSaveWorkspaceToLocalStorage();
     } else {
       showNotification('danger', data.error || 'Auto-scheduling failed.');
     }
@@ -838,119 +859,283 @@ window.jumpToCourseYear = function (year) {
 };
 
 /**
- * Handles exporting timetable to CSV.
+ * Updates visibility of the "Restore Auto-Save" button based on localStorage content.
+ */
+function updateRestoreLocalButtonVisibility() {
+  if (!restoreLocalWorkspaceBtn) return;
+  try {
+    const saved = localStorage.getItem(WORKSPACE_STORAGE_KEY);
+    if (saved) {
+      restoreLocalWorkspaceBtn.classList.remove('hidden');
+    } else {
+      restoreLocalWorkspaceBtn.classList.add('hidden');
+    }
+  } catch {
+    restoreLocalWorkspaceBtn.classList.add('hidden');
+  }
+}
+
+/**
+ * Silently saves the latest workspace state (subjects, assignments, locks, bitmasks) to localStorage.
+ */
+async function autoSaveWorkspaceToLocalStorage() {
+  try {
+    const res = await fetch('/api/workspace/export');
+    if (!res.ok) return null;
+    const workspace = await res.json();
+    workspace.uiState = {
+      viewMode,
+      currentYear,
+      currentTeacherId
+    };
+    localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
+    updateRestoreLocalButtonVisibility();
+    return workspace;
+  } catch (err) {
+    console.warn('Auto-save to localStorage skipped:', err);
+    return null;
+  }
+}
+
+/**
+ * Handles exporting the currently viewed timetable (by Year or by Teacher) to CSV.
  */
 function handleExportCSV() {
-  showNotification('success', `Exporting timetable for Year ${currentYear} as CSV...`);
-  window.location.href = `/api/export/csv/${currentYear}`;
+  let exportUrl = `/api/export/csv/${currentYear}`;
+  let filename = `timetable_year_${currentYear}.csv`;
+  let label = `Year ${currentYear}`;
+
+  if (viewMode === 'teacher' && currentTeacherId) {
+    exportUrl = `/api/export/csv/teacher/${encodeURIComponent(currentTeacherId)}`;
+    filename = `timetable_teacher_${currentTeacherId.replace(/[^a-zA-Z0-9_-]/g, '_')}.csv`;
+    label = `Teacher ${currentTeacherId}`;
+  }
+
+  showNotification('success', `Exporting ${label} timetable as ${filename}...`);
+  const link = document.createElement('a');
+  link.href = exportUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
 }
 
 /**
- * Handles saving schedule session state to JSON.
+ * Handles opening the browser Print / Save PDF dialog with Landscape A4 print styling.
  */
-async function handleSaveState() {
+function handlePrintPDF() {
+  window.print();
+}
+
+/**
+ * Handles saving the full workspace (subjects, assignments, locks, bitmasks):
+ * downloads as `workspace.json` AND auto-saves to `localStorage`.
+ */
+async function handleSaveWorkspace() {
   try {
-    const res = await fetch('/api/schedule/save', { method: 'POST' });
-    const data = await res.json();
-    if (data.success) {
-      showNotification('success', `Schedule state successfully saved (${data.savedCount} subjects).`);
-    } else {
-      showNotification('danger', data.error || 'Failed to save schedule state.');
+    const workspace = await autoSaveWorkspaceToLocalStorage();
+    if (!workspace) {
+      showNotification('danger', 'Failed to export workspace snapshot from server.');
+      return;
     }
+
+    const blob = new Blob([JSON.stringify(workspace, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'workspace.json';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    showNotification(
+      'success',
+      `Workspace saved (${workspace.totalSubjects} subjects) to workspace.json & browser localStorage.`
+    );
   } catch (err) {
-    showNotification('danger', `Network error while saving: ${err.message}`);
+    showNotification('danger', `Error saving workspace: ${err.message}`);
   }
 }
 
 /**
- * Handles loading schedule session state from JSON.
+ * Sends a workspace JSON payload to POST /api/workspace/load and rebuilds bitmasks, BST, and UI.
+ *
+ * @param {Object} workspaceObj
+ * @param {string} [sourceLabel='workspace']
  */
-async function handleLoadState() {
+async function restoreWorkspacePayload(workspaceObj, sourceLabel = 'workspace.json') {
+  const res = await fetch('/api/workspace/load', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(workspaceObj)
+  });
+  const data = await res.json();
+
+  if (!data.success) {
+    showNotification('danger', data.error || 'Failed to restore workspace.');
+    return;
+  }
+
   try {
-    const res = await fetch('/api/schedule/load', { method: 'POST' });
-    const data = await res.json();
-    if (data.success) {
-      showNotification('success', `Schedule state loaded successfully (${data.totalSubjects} subjects).`);
-      refreshCurrentView();
-    } else {
-      showNotification('danger', data.error || 'Failed to load schedule state.');
+    localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspaceObj));
+    updateRestoreLocalButtonVisibility();
+  } catch {}
+
+  await fetchTeachers();
+  await fetchConstraints();
+
+  if (workspaceObj.uiState) {
+    if (workspaceObj.uiState.currentYear) {
+      currentYear = Number(workspaceObj.uiState.currentYear);
+      tabButtons.forEach((btn) => {
+        btn.classList.toggle('active', parseInt(btn.dataset.year, 10) === currentYear);
+      });
     }
+    if (workspaceObj.uiState.currentTeacherId) {
+      currentTeacherId = workspaceObj.uiState.currentTeacherId;
+    }
+    if (workspaceObj.uiState.viewMode === 'teacher' && currentTeacherId) {
+      switchViewMode('teacher');
+    } else {
+      switchViewMode('year');
+    }
+  } else {
+    refreshCurrentView();
+  }
+
+  showNotification(
+    'success',
+    `Restored ${sourceLabel} (${data.totalSubjects} subjects, ${data.scheduledCount} scheduled) with rebuilt BigInt bitmasks & BST!`
+  );
+}
+
+/**
+ * Handles loading a workspace `.json` file selected by the user via POST /api/workspace/load.
+ */
+async function handleLoadWorkspaceFile(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+
+  try {
+    const rawText = await file.text();
+    const parsed = JSON.parse(rawText);
+    await restoreWorkspacePayload(parsed, file.name || 'workspace.json');
   } catch (err) {
-    showNotification('danger', `Network error while loading: ${err.message}`);
+    showNotification('danger', `Invalid workspace JSON file: ${err.message}`);
+  } finally {
+    e.target.value = '';
   }
 }
 
 /**
- * Handles uploading subjects CSV file.
+ * Restores the auto-saved workspace from browser localStorage via POST /api/workspace/load.
  */
-async function handleUploadSubjects() {
-  if (!subjectsFileInput.files || subjectsFileInput.files.length === 0) {
+async function handleRestoreLocalWorkspace() {
+  try {
+    const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
+    if (!raw) {
+      showNotification('danger', 'No auto-saved workspace found in browser localStorage.');
+      return;
+    }
+    const parsed = JSON.parse(raw);
+    await restoreWorkspacePayload(parsed, 'browser localStorage');
+  } catch (err) {
+    showNotification('danger', `Failed to restore localStorage workspace: ${err.message}`);
+  }
+}
+
+/**
+ * Uploads selected subjects.csv and/or teachers.csv via POST /api/upload,
+ * dynamically reloading the scheduler state, teachers filter, and timetable view without restarting.
+ *
+ * @param {'subjects'|'teachers'|'both'} mode
+ */
+async function handleUploadViaApi(mode = 'both') {
+  const hasSubjects =
+    (mode === 'subjects' || mode === 'both') &&
+    subjectsFileInput &&
+    subjectsFileInput.files &&
+    subjectsFileInput.files.length > 0;
+  const hasTeachers =
+    (mode === 'teachers' || mode === 'both') &&
+    teachersFileInput &&
+    teachersFileInput.files &&
+    teachersFileInput.files.length > 0;
+
+  if (mode === 'subjects' && !hasSubjects) {
     subjectsUploadStatus.className = 'upload-status-text error';
     subjectsUploadStatus.textContent = 'Please choose a subjects .csv file first.';
     return;
   }
 
-  const file = subjectsFileInput.files[0];
-  try {
-    const text = await file.text();
-    subjectsUploadStatus.className = 'upload-status-text';
-    subjectsUploadStatus.textContent = 'Uploading subjects CSV...';
-
-    const res = await fetch('/api/upload/subjects', {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/csv' },
-      body: text
-    });
-    const data = await res.json();
-
-    if (data.success) {
-      subjectsUploadStatus.className = 'upload-status-text success';
-      subjectsUploadStatus.textContent = `✓ Uploaded (${data.recordsCount} courses). Click "Run Auto-Schedule" to apply.`;
-      showNotification('success', `Subjects database updated (${data.recordsCount} courses).`);
-    } else {
-      subjectsUploadStatus.className = 'upload-status-text error';
-      subjectsUploadStatus.textContent = `Upload error: ${data.error}`;
-    }
-  } catch (err) {
-    subjectsUploadStatus.className = 'upload-status-text error';
-    subjectsUploadStatus.textContent = `Upload failed: ${err.message}`;
-  }
-}
-
-/**
- * Handles uploading teachers CSV file.
- */
-async function handleUploadTeachers() {
-  if (!teachersFileInput.files || teachersFileInput.files.length === 0) {
+  if (mode === 'teachers' && !hasTeachers) {
     teachersUploadStatus.className = 'upload-status-text error';
     teachersUploadStatus.textContent = 'Please choose a teachers .csv file first.';
     return;
   }
 
-  const file = teachersFileInput.files[0];
-  try {
-    const text = await file.text();
-    teachersUploadStatus.className = 'upload-status-text';
-    teachersUploadStatus.textContent = 'Uploading teachers CSV...';
+  if (mode === 'both' && !hasSubjects && !hasTeachers) {
+    subjectsUploadStatus.className = 'upload-status-text error';
+    subjectsUploadStatus.textContent = 'Please select at least one .csv file to upload.';
+    return;
+  }
 
-    const res = await fetch('/api/upload/teachers', {
+  try {
+    const formData = new FormData();
+    if (hasSubjects) {
+      subjectsUploadStatus.className = 'upload-status-text';
+      subjectsUploadStatus.textContent = 'Uploading & reloading subjects CSV...';
+      formData.append('subjects', subjectsFileInput.files[0]);
+    }
+    if (hasTeachers) {
+      teachersUploadStatus.className = 'upload-status-text';
+      teachersUploadStatus.textContent = 'Uploading & reloading teachers CSV...';
+      formData.append('teachers', teachersFileInput.files[0]);
+    }
+
+    const res = await fetch('/api/upload', {
       method: 'POST',
-      headers: { 'Content-Type': 'text/csv' },
-      body: text
+      body: formData
     });
     const data = await res.json();
 
     if (data.success) {
-      teachersUploadStatus.className = 'upload-status-text success';
-      teachersUploadStatus.textContent = `✓ Uploaded (${data.recordsCount} teachers). Click "Run Auto-Schedule" to apply.`;
-      showNotification('success', `Teachers database updated (${data.recordsCount} records).`);
+      if (hasSubjects) {
+        subjectsUploadStatus.className = 'upload-status-text success';
+        subjectsUploadStatus.textContent = `✓ Reloaded (${data.subjectsRecordsCount} courses, ${data.totalSubjects} sections).`;
+      }
+      if (hasTeachers) {
+        teachersUploadStatus.className = 'upload-status-text success';
+        teachersUploadStatus.textContent = `✓ Reloaded (${data.teachersRecordsCount} teacher blocks).`;
+      }
+
+      await fetchTeachers();
+      refreshCurrentView();
+      autoSaveWorkspaceToLocalStorage();
+      showNotification('success', 'CSV dataset uploaded and scheduler state reloaded dynamically!');
     } else {
-      teachersUploadStatus.className = 'upload-status-text error';
-      teachersUploadStatus.textContent = `Upload error: ${data.error}`;
+      const msg = data.error || 'Upload failed.';
+      if (hasSubjects) {
+        subjectsUploadStatus.className = 'upload-status-text error';
+        subjectsUploadStatus.textContent = `Upload error: ${msg}`;
+      }
+      if (hasTeachers) {
+        teachersUploadStatus.className = 'upload-status-text error';
+        teachersUploadStatus.textContent = `Upload error: ${msg}`;
+      }
+      showNotification('danger', msg);
     }
   } catch (err) {
-    teachersUploadStatus.className = 'upload-status-text error';
-    teachersUploadStatus.textContent = `Upload failed: ${err.message}`;
+    if (hasSubjects) {
+      subjectsUploadStatus.className = 'upload-status-text error';
+      subjectsUploadStatus.textContent = `Upload failed: ${err.message}`;
+    }
+    if (hasTeachers) {
+      teachersUploadStatus.className = 'upload-status-text error';
+      teachersUploadStatus.textContent = `Upload failed: ${err.message}`;
+    }
+    showNotification('danger', `Upload failed: ${err.message}`);
   }
 }
 
@@ -981,6 +1166,7 @@ async function handleSubjectLockSubmit(e) {
     if (data.success) {
       showNotification('success', data.message);
       fetchConstraints();
+      autoSaveWorkspaceToLocalStorage();
       document.getElementById('lockCourseId').value = '';
     } else {
       showNotification('danger', `Lock rejected: ${data.error}`);
@@ -1014,6 +1200,7 @@ async function handleTeacherBlockSubmit(e) {
     if (data.success) {
       showNotification('success', data.message);
       fetchConstraints();
+      autoSaveWorkspaceToLocalStorage();
       document.getElementById('blockTeacherId').value = '';
     } else {
       showNotification('danger', `Block rejected: ${data.error}`);
