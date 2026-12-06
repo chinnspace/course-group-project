@@ -567,6 +567,60 @@ describe('Phase 4: The Backtracking Algorithm', () => {
     expect(checkCollision('T_HardLock', 1, mask)).toBe(true);
     expect(checkCollision('OtherTeacher', 2, mask)).toBe(true);
   });
+
+  test('preBlockConstraints throws validation error when locked compulsory subject collides with existing assignment (e.g. multi-section locked subject)', () => {
+    const sec1 = new Subject({
+      courseId: 'CS101',
+      section: 1,
+      teacherId: 'T_Colliding',
+      hours: 2,
+      yearLevel: 1,
+      isLocked: true,
+      reqDay: 2,
+      reqStartTime: 4
+    });
+
+    const sec2 = new Subject({
+      courseId: 'CS101',
+      section: 2,
+      teacherId: 'T_Colliding',
+      hours: 2,
+      yearLevel: 1,
+      isLocked: true,
+      reqDay: 2,
+      reqStartTime: 4
+    });
+
+    expect(() => {
+      preBlockConstraints([sec1, sec2]);
+    }).toThrow('Pre-assignment conflict for CS101 Sec 2: Teacher or Year collision');
+  });
+
+  test('preBlockConstraints throws validation error when locked subject collides with teacher unavailability', () => {
+    const unavailableConstraints = [
+      {
+        teacherId: 'T_Busy',
+        unavailableDay: 3,
+        unavailableStartTime: 2,
+        unavailableHours: 3
+      }
+    ];
+
+    const lockedCourse = new Subject({
+      courseId: 'PHY201',
+      section: 1,
+      teacherId: 'T_Busy',
+      hours: 2,
+      yearLevel: 2,
+      isLocked: true,
+      reqDay: 3,
+      reqStartTime: 3
+    });
+
+    expect(() => {
+      preBlockConstraints([lockedCourse], unavailableConstraints);
+    }).toThrow('Pre-assignment conflict for PHY201 Sec 1: Teacher or Year collision');
+  });
 });
 
 describe('Phase 5: Post-Tuning (Manual Drag-and-Drop validation)', () => {

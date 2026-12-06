@@ -178,6 +178,15 @@ export function preBlockConstraints(subjectsOrConstraints = [], maybeTeachersOrS
         const hours = subject.hours || 1;
         const slotMask = createSlotMask(day, startTime, hours);
         const tKey = findTeacherKey(subject.teacherId);
+
+        // Check for collisions before assigning to prevent silent double-booking
+        if (checkCollision(subject.teacherId, subject.yearLevel, slotMask)) {
+          const sec = subject.section !== undefined && subject.section !== null && subject.section !== ''
+            ? ` Sec ${subject.section}`
+            : '';
+          throw new Error(`Pre-assignment conflict for ${subject.courseId}${sec}: Teacher or Year collision`);
+        }
+
         assignSlot(tKey, subject.yearLevel, slotMask);
         subject.assignedDay = day;
         subject.assignedTime = startTime;
