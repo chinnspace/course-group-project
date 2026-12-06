@@ -101,7 +101,9 @@ export function exportScheduleToCSV(yearLevel = 'all', scheduleDataSource) {
     'AssignedTime',
     'AssignedTimeFormatted',
     'EndTimeFormatted',
-    'IsLocked'
+    'IsLocked',
+    'IsJointSession',
+    'CoTeachers'
   ];
 
   const rows = [headers.join(',')];
@@ -129,7 +131,9 @@ export function exportScheduleToCSV(yearLevel = 'all', scheduleDataSource) {
       escapeCSVField(s.assignedTime !== null ? s.assignedTime : ''),
       escapeCSVField(startTimeFormatted),
       escapeCSVField(endTimeFormatted),
-      escapeCSVField(s.isLocked ? 'true' : 'false')
+      escapeCSVField(s.isLocked ? 'true' : 'false'),
+      escapeCSVField(s.isJointSession ? 'true' : 'false'),
+      escapeCSVField(Array.isArray(s.coTeachers) ? s.coTeachers.join(';') : '')
     ];
 
     rows.push(row.join(','));
@@ -182,7 +186,9 @@ export function saveScheduleState(
     reqDay: s.reqDay,
     reqStartTime: s.reqStartTime,
     assignedDay: s.assignedDay,
-    assignedTime: s.assignedTime
+    assignedTime: s.assignedTime,
+    isJointSession: Boolean(s.isJointSession),
+    coTeachers: Array.isArray(s.coTeachers) ? s.coTeachers : []
   }));
 
   // Convert BigInts to strings for JSON compatibility
@@ -272,7 +278,9 @@ export function loadScheduleState(filePath = 'data/saved_schedule.json') {
       reqDay: s.reqDay,
       reqStartTime: s.reqStartTime,
       assignedDay: s.assignedDay,
-      assignedTime: s.assignedTime
+      assignedTime: s.assignedTime,
+      isJointSession: s.isJointSession,
+      coTeachers: s.coTeachers
     });
 
     subjectsList.append(subject);

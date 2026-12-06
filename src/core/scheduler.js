@@ -4,6 +4,8 @@ import {
   teacherTimetable,
   yearTimetable,
   createSlotMask,
+  findTeacherKey,
+  getSubjectTeachers,
   checkCollision,
   getCollisionDetails,
   assignSlot,
@@ -13,7 +15,7 @@ import {
 
 /**
  * Calculates the number of collision-free time slots available for a subject
- * given the current state of 2D teacher and year level timetables (MRV metric).
+ * given the current state of 2D teacher(s) and year level timetables (MRV metric).
  *
  * @param {import('../models/Subject.js').Subject} subject
  * @param {number} [slotsPerDay=SLOTS_PER_DAY]
@@ -25,7 +27,7 @@ export function getRemainingValidSlotsCount(subject, slotsPerDay = SLOTS_PER_DAY
   for (let day = 0; day < totalDays; day++) {
     for (let start = 0; start <= slotsPerDay - subject.hours; start++) {
       const mask = createSlotMask(day, start, subject.hours, slotsPerDay);
-      if (!checkCollision(subject.teacherId, subject.yearLevel, mask)) {
+      if (!checkCollision(subject, mask)) {
         count++;
       }
     }
@@ -153,15 +155,15 @@ export function prepareSubjects(
     if (isAlreadyAssigned) {
       // Re-reserve slot mask in bitmasks so subsequent batches respect this assignment
       const slotMask = createSlotMask(subject.assignedDay, subject.assignedTime, subject.hours);
-      assignSlot(subject.teacherId, subject.yearLevel, slotMask);
+      assignSlot(subject, slotMask);
       current = current.next;
       continue;
     }
 
-    // Teacher Filter Rule: If targetTeacherIds is provided and non-empty, keep ONLY matching teachers
+    // Teacher Filter Rule: If targetTeacherIds is provided and non-empty, keep ONLY matching teachers (primary or co-teachers)
     if (teacherSet !== null) {
-      const subjectTeacherId = String(subject.teacherId || '').toUpperCase();
-      if (!teacherSet.has(subjectTeacherId)) {
+      const teachersUpper = getSubjectTeachers(subject).map((t) => t.toUpperCase());
+      if (!teachersUpper.some((t) => teacherSet.has(t))) {
         current = current.next;
         continue;
       }
@@ -182,39 +184,153 @@ export function prepareSubjects(
 }
 
 /**
- * Generates an ordered list of candidate start times for a subject within a day.
- * Prioritizes standard block interval starts (0, 4, 8, 12), followed by remaining
- * hourly slots, ensuring standard scheduling style while retaining full coverage.
+ * Extracts the day-local BigInt bitmask (bits 0..slotsPerDay-1) for a specific day.
  *
- * @param {number} maxStart - Maximum allowed start time (slotsPerDay - subject.hours)
- * @returns {number[]}
+ * @param {bigint} fullMask
+ * @param {number} day
+ * @param {number} slotsPerDay
+ * @returns {bigint}
  */
-function getCandidateStartTimes(maxStart) {
-  const preferred = [0, 4, 8, 12];
-  const candidates = [];
-  const seen = new Set();
+function getDaySliceMask(fullMask, day, slotsPerDay) {
+  if (!fullMask) return 0n;
+  const spd = BigInt(slotsPerDay);
+  const dayMask = (1n << spd) - 1n;
+  return (fullMask >> (BigInt(day) * spd)) & dayMask;
+}
 
-  for (const p of preferred) {
-    if (p <= maxStart) {
-      candidates.push(p);
-      seen.add(p);
+/**
+ * Counts the number of set bits in a BigInt bitmask.
+ *
+ * @param {bigint} mask
+ * @returns {number}
+ */
+function countSetBits(mask) {
+  let count = 0;
+  let m = mask;
+  while (m > 0n) {
+    m &= m - 1n;
+    count++;
+  }
+  return count;
+}
+
+/**
+ * Returns the length of the longest run of consecutive set bits in a day mask.
+ *
+ * @param {bigint} dayMask
+ * @returns {number}
+ */
+function getMaxConsecutiveBits(dayMask) {
+  let count = 0;
+  let m = dayMask;
+  while (m > 0n) {
+    m &= m >> 1n;
+    count++;
+  }
+  return count;
+}
+
+/**
+ * Scores a candidate (day, startTime) placement for a subject based on Soft Constraints:
+ * a) Lunch Break Protection: Penalizes slots overlapping 12:00 - 13:00 (slots 8, 9 in 30m grid)
+ *    or 12:30 - 13:30 (slot 10 in 30m grid / slot 4 in 1h UI grid) unless no other slots exist.
+ * b) Consecutive Hours Limit: Penalizes schedules giving a teacher or year level more than
+ *    3-4 consecutive slots/hours without a break.
+ * c) Weekly Distribution: Rewards spreading courses evenly across Monday-Friday rather than
+ *    cramming into Monday/Tuesday.
+ *
+ * Higher scores represent better slots.
+ *
+ * @param {import('../models/Subject.js').Subject} subject
+ * @param {number} day
+ * @param {number} startTime
+ * @param {Object} [options={}]
+ * @param {number} [options.slotsPerDay=SLOTS_PER_DAY]
+ * @param {number} [options.totalDays=TOTAL_DAYS]
+ * @param {number[]} [options.lunchSlots] - Optional explicit lunch slot indices
+ * @returns {number} Heuristic score (higher is better)
+ */
+export function scoreCandidateSlot(subject, day, startTime, options = {}) {
+  const slotsPerDay = options.slotsPerDay || SLOTS_PER_DAY;
+  const hours = subject.hours || 1;
+  const candidateDayMask = ((1n << BigInt(hours)) - 1n) << BigInt(startTime);
+
+  let score = 0;
+
+  // a) Lunch Break Protection
+  if (Array.isArray(options.lunchSlots)) {
+    for (const ls of options.lunchSlots) {
+      if (ls >= 0 && ls < slotsPerDay && (candidateDayMask & (1n << BigInt(ls))) !== 0n) {
+        score -= 150;
+      }
     }
+  } else if (slotsPerDay >= 12) {
+    // 16-slot system:
+    // - 30-min backend convention (08:00 start): 12:00-13:00 = slots 8, 9; 13:00-13:30 = slot 10
+    // - 1-hr UI convention (08:30 start): 12:30-13:30 = slot 4
+    if ((candidateDayMask & (1n << 8n)) !== 0n) score -= 150;
+    if ((candidateDayMask & (1n << 9n)) !== 0n) score -= 150;
+    if ((candidateDayMask & (1n << 10n)) !== 0n) score -= 50;
+    if ((candidateDayMask & (1n << 4n)) !== 0n) score -= 90;
+  } else if (slotsPerDay >= 7) {
+    // Compact 7..11-slot 1-hr grid: slot 4 corresponds to 12:00-13:00 / 12:30-13:30 lunch
+    if ((candidateDayMask & (1n << 4n)) !== 0n) score -= 150;
   }
 
-  for (let s = 0; s <= maxStart; s++) {
-    if (!seen.has(s)) {
-      candidates.push(s);
-      seen.add(s);
-    }
+  // b) Consecutive Hours Limit (> 3-4 consecutive slots without a break)
+  // & c) Weekly Distribution (spread evenly across Monday-Friday)
+  const year = subject.yearLevel;
+  const yDayMask =
+    year !== undefined && year !== null && year >= 0 && year < yearTimetable.length
+      ? getDaySliceMask(yearTimetable[year] || 0n, day, slotsPerDay)
+      : 0n;
+
+  const yBeforeRun = getMaxConsecutiveBits(yDayMask);
+  const yAfterRun = getMaxConsecutiveBits(yDayMask | candidateDayMask);
+  if (yAfterRun > 4 && yAfterRun > yBeforeRun) {
+    score -= (yAfterRun - 4) * 60;
+  } else if (yBeforeRun > 0 && yAfterRun === 4 && yAfterRun > yBeforeRun) {
+    score -= 15;
   }
 
-  return candidates;
+  // Weekly distribution penalty for existing year-level load on this day
+  const yDayLoad = countSetBits(yDayMask);
+  score -= yDayLoad * 25;
+
+  // Evaluate teacher(s) consecutive hours and daily teaching load
+  const teachers = getSubjectTeachers(subject);
+  for (const teacher of teachers) {
+    const tKey = findTeacherKey(teacher);
+    const tDayMask = getDaySliceMask((tKey && teacherTimetable[tKey]) || 0n, day, slotsPerDay);
+
+    const tBeforeRun = getMaxConsecutiveBits(tDayMask);
+    const tAfterRun = getMaxConsecutiveBits(tDayMask | candidateDayMask);
+    if (tAfterRun > 4 && tAfterRun > tBeforeRun) {
+      score -= (tAfterRun - 4) * 60;
+    } else if (tBeforeRun > 0 && tAfterRun === 4 && tAfterRun > tBeforeRun) {
+      score -= 15;
+    }
+
+    const tDayLoad = countSetBits(tDayMask);
+    score -= tDayLoad * 15;
+  }
+
+  // d) Standard block-alignment & deterministic tie-breaker
+  if (startTime % 4 === 0) {
+    score += 10;
+  } else if (startTime % 2 === 0) {
+    score += 4;
+  }
+  score -= day * 0.5;
+  score -= startTime * 0.1;
+
+  return score;
 }
 
 /**
  * Phase 4: Recursive Backtracking Algorithm for Automated Timetable Scheduling.
  *
- * Iterates through available time slots for each subject in `subjectsArray`.
+ * Iterates through candidate time slots ordered by Soft Constraint scoring (`scoreCandidateSlot`).
  * Uses 2D Bitwise collision detection (`checkCollision`) and slot assignment (`assignSlot`).
  * If a dead end is reached, backtracks by clearing the assigned slot mask (`removeSlot`)
  * and explores alternative slots.
@@ -224,6 +340,7 @@ function getCandidateStartTimes(maxStart) {
  * @param {Object} [options={}] - Optional configuration
  * @param {number} [options.slotsPerDay=SLOTS_PER_DAY]
  * @param {number} [options.totalDays=TOTAL_DAYS]
+ * @param {number[]} [options.lunchSlots]
  * @returns {boolean} True if a complete valid schedule was found, false otherwise
  */
 export function solveSchedule(subjectsArray, index = 0, options = {}) {
@@ -254,34 +371,49 @@ export function solveSchedule(subjectsArray, index = 0, options = {}) {
     return false;
   }
 
-  const startTimes = getCandidateStartTimes(maxStart);
-  const teacherId = subject.teacherId ? String(subject.teacherId).trim() : '';
-
-  // Iterate through available days and time slots
+  // Gather all collision-free (day, startTime) candidates and score them via Soft Constraints
+  const candidates = [];
   for (let day = 0; day < totalDays; day++) {
-    for (const start of startTimes) {
-      // 1. Convert Day/Time to a BigInt slot mask
+    for (let start = 0; start <= maxStart; start++) {
       const slotMask = createSlotMask(day, start, subject.hours, slotsPerDay);
-
-      // 2. Check collision across teacher and year level
-      if (!checkCollision(teacherId, subject.yearLevel, slotMask)) {
-        // 3. Assign slot in the 2D timetables (updating teacherTimetable immediately so section 2 detects collision)
-        assignSlot(teacherId, subject.yearLevel, slotMask);
-        subject.assignedDay = day;
-        subject.assignedTime = start;
-
-        // 4. Recurse for the next subject
-        const success = solveSchedule(subjectsArray, index + 1, options);
-        if (success) {
-          return true;
-        }
-
-        // 5. Backtrack: Remove slot mask and reset assignment
-        removeSlot(teacherId, subject.yearLevel, slotMask);
-        subject.assignedDay = null;
-        subject.assignedTime = null;
+      if (!checkCollision(subject, slotMask)) {
+        const score = scoreCandidateSlot(subject, day, start, options);
+        candidates.push({ day, start, slotMask, score });
       }
     }
+  }
+
+  // Prune immediately if no valid collision-free slot exists
+  if (candidates.length === 0) {
+    return false;
+  }
+
+  // Sort candidates by highest Soft Constraint score first (descending)
+  candidates.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.day !== b.day) return a.day - b.day;
+    return a.start - b.start;
+  });
+
+  // Try candidates in soft-constraint preference order
+  for (const candidate of candidates) {
+    const { day, start, slotMask } = candidate;
+
+    // 1. Assign slot in the 2D timetables (teacher(s) & year level)
+    assignSlot(subject, slotMask);
+    subject.assignedDay = day;
+    subject.assignedTime = start;
+
+    // 2. Recurse for the next subject
+    const success = solveSchedule(subjectsArray, index + 1, options);
+    if (success) {
+      return true;
+    }
+
+    // 3. Backtrack: Remove slot mask and reset assignment
+    removeSlot(subject, slotMask);
+    subject.assignedDay = null;
+    subject.assignedTime = null;
   }
 
   // Dead end reached for all combinations at this level
@@ -295,7 +427,7 @@ export function solveSchedule(subjectsArray, index = 0, options = {}) {
  * 1. Checks if the subject is locked (hard lock cannot be moved).
  * 2. Removes the subject's current slot from the bitmasks.
  * 3. Generates the newSlotMask.
- * 4. Checks for collisions across teacher and year level.
+ * 4. Checks for collisions across teacher(s) and year level.
  * 5. If it collides, reverts the bitmasks to the original state
  *    and returns a detailed error ('Teacher Collision' or 'Year Collision').
  * 6. If valid, applies the new mask, updates the subject, and returns success.
@@ -343,23 +475,19 @@ export function validateMove(subject, newDay, newStartTime, options = {}) {
   // 1. Remove subject's current slot from bitmasks (so it does not collide with itself)
   if (hasPreviousSlot) {
     oldSlotMask = createSlotMask(oldDay, oldStartTime, subject.hours, slotsPerDay);
-    removeSlot(subject.teacherId, subject.yearLevel, oldSlotMask);
+    removeSlot(subject, oldSlotMask);
   }
 
   // 2. Generate newSlotMask
   const newSlotMask = createSlotMask(newDay, newStartTime, subject.hours, slotsPerDay);
 
-  // 3. Check for collision across teacher and year level
-  const collisionError = getCollisionDetails(
-    subject.teacherId,
-    subject.yearLevel,
-    newSlotMask
-  );
+  // 3. Check for collision across teacher(s) and year level
+  const collisionError = getCollisionDetails(subject, newSlotMask);
 
   if (collisionError) {
     // 4. Collision occurred: Revert bitmasks to original state
     if (hasPreviousSlot) {
-      assignSlot(subject.teacherId, subject.yearLevel, oldSlotMask);
+      assignSlot(subject, oldSlotMask);
     }
     return {
       valid: false,
@@ -369,7 +497,7 @@ export function validateMove(subject, newDay, newStartTime, options = {}) {
   }
 
   // 5. Valid move: Apply new mask to bitmasks and update subject properties
-  assignSlot(subject.teacherId, subject.yearLevel, newSlotMask);
+  assignSlot(subject, newSlotMask);
   subject.assignedDay = newDay;
   subject.assignedTime = newStartTime;
 
@@ -419,37 +547,37 @@ export function swapSubjects(subjectA, subjectB, options = {}) {
   const maskB = createSlotMask(dayB, timeB, subjectB.hours, slotsPerDay);
 
   // Remove both slots temporarily
-  removeSlot(subjectA.teacherId, subjectA.yearLevel, maskA);
-  removeSlot(subjectB.teacherId, subjectB.yearLevel, maskB);
+  removeSlot(subjectA, maskA);
+  removeSlot(subjectB, maskB);
 
   // Check if A fits into B's slot
   const newMaskA = createSlotMask(dayB, timeB, subjectA.hours, slotsPerDay);
-  const collA = getCollisionDetails(subjectA.teacherId, subjectA.yearLevel, newMaskA);
+  const collA = getCollisionDetails(subjectA, newMaskA);
 
   if (collA) {
     // Revert both
-    assignSlot(subjectA.teacherId, subjectA.yearLevel, maskA);
-    assignSlot(subjectB.teacherId, subjectB.yearLevel, maskB);
+    assignSlot(subjectA, maskA);
+    assignSlot(subjectB, maskB);
     return { valid: false, success: false, error: `Subject A: ${collA}` };
   }
 
   // Tentatively assign A into B's slot
-  assignSlot(subjectA.teacherId, subjectA.yearLevel, newMaskA);
+  assignSlot(subjectA, newMaskA);
 
   // Check if B fits into A's slot
   const newMaskB = createSlotMask(dayA, timeA, subjectB.hours, slotsPerDay);
-  const collB = getCollisionDetails(subjectB.teacherId, subjectB.yearLevel, newMaskB);
+  const collB = getCollisionDetails(subjectB, newMaskB);
 
   if (collB) {
     // Revert A from new slot, and restore both to original slots
-    removeSlot(subjectA.teacherId, subjectA.yearLevel, newMaskA);
-    assignSlot(subjectA.teacherId, subjectA.yearLevel, maskA);
-    assignSlot(subjectB.teacherId, subjectB.yearLevel, maskB);
+    removeSlot(subjectA, newMaskA);
+    assignSlot(subjectA, maskA);
+    assignSlot(subjectB, maskB);
     return { valid: false, success: false, error: `Subject B: ${collB}` };
   }
 
   // Both fit! Assign B into A's slot
-  assignSlot(subjectB.teacherId, subjectB.yearLevel, newMaskB);
+  assignSlot(subjectB, newMaskB);
 
   subjectA.assignedDay = dayB;
   subjectA.assignedTime = timeB;
@@ -467,6 +595,7 @@ export default {
   compareMRV,
   quickSort,
   prepareSubjects,
+  scoreCandidateSlot,
   solveSchedule,
   validateMove,
   swapSubjects,

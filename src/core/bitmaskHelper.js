@@ -112,9 +112,68 @@ export function preBlockTeacherUnavailability(unavailabilityList = []) {
 }
 
 /**
+ * Extracts all unique normalized teacher IDs from a Subject, array, or single teacherId.
+ * Includes primary teacherId and any coTeachers.
+ *
+ * @param {string|Array<string>|Object} input
+ * @returns {string[]}
+ */
+export function getSubjectTeachers(input) {
+  if (!input) return [];
+  let raw = [];
+  if (typeof input === 'object' && !Array.isArray(input)) {
+    raw = [input.teacherId, ...(Array.isArray(input.coTeachers) ? input.coTeachers : [])];
+  } else if (Array.isArray(input)) {
+    raw = input;
+  } else {
+    raw = [input];
+  }
+
+  const seen = new Set();
+  const result = [];
+  for (const t of raw) {
+    const trimmed = normalizeTeacherId(t);
+    if (trimmed) {
+      const lower = trimmed.toLowerCase();
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        result.push(trimmed);
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Normalizes overloaded bitmask function arguments:
+ * - (subjectObj, slotMask)
+ * - (teacherIdOrTeachersArray, yearLevel, slotMask)
+ *
+ * @private
+ */
+function parseBitmaskArgs(teacherIdOrSubject, yearLevelOrSlotMask, slotMask) {
+  if (typeof teacherIdOrSubject === 'object' && teacherIdOrSubject !== null && !Array.isArray(teacherIdOrSubject)) {
+    return {
+      teachers: getSubjectTeachers(teacherIdOrSubject),
+      year: teacherIdOrSubject.yearLevel,
+      mask: typeof yearLevelOrSlotMask === 'bigint' ? yearLevelOrSlotMask : BigInt(yearLevelOrSlotMask)
+    };
+  }
+  return {
+    teachers: getSubjectTeachers(teacherIdOrSubject),
+    year: yearLevelOrSlotMask,
+    mask: typeof slotMask === 'bigint' ? slotMask : BigInt(slotMask)
+  };
+}
+
+/**
  * Enforces hard locks and pre-blocks constraints:
  * Ensures every subject with isLocked === true immediately reserves its bits
  * in both teacherTimetable and yearTimetable before backtracking starts.
+ * If isJointSession === true, multiple sections of the same courseId are allowed
+ * to share the exact same LockDay and LockStartTime without throwing a conflict,
+ * while still blocking teacher(s) (including coTeachers) and year level against
+ * other courses or teacher unavailabilities.
  * Also supports optional teacher unavailability list.
  *
  * @param {Array<import('../models/Subject.js').Subject>|import('../models/LinkedList.js').LinkedList|Array<Object>} subjectsOrConstraints
@@ -159,6 +218,9 @@ export function preBlockConstraints(subjectsOrConstraints = [], maybeTeachersOrS
     preBlockTeacherUnavailability(teachers);
   }
 
+  // Tracks bits placed by earlier sections of an isJointSession course at a fixed (courseId, day, startTime)
+  const jointSessionMasks = new Map();
+
   // Immediately reserve bits in both teacherTimetable and yearTimetable for all locked subjects
   for (const subject of subjects) {
     if (subject && subject.isLocked) {
@@ -177,17 +239,61 @@ export function preBlockConstraints(subjectsOrConstraints = [], maybeTeachersOrS
       if (day !== null && startTime !== null && day >= 0 && startTime >= 0) {
         const hours = subject.hours || 1;
         const slotMask = createSlotMask(day, startTime, hours);
-        const tKey = findTeacherKey(subject.teacherId);
+        const subjectTeachers = getSubjectTeachers(subject);
+        const sec = subject.section !== undefined && subject.section !== null && subject.section !== ''
+          ? ` Sec ${subject.section}`
+          : '';
 
-        // Check for collisions before assigning to prevent silent double-booking
-        if (checkCollision(subject.teacherId, subject.yearLevel, slotMask)) {
-          const sec = subject.section !== undefined && subject.section !== null && subject.section !== ''
-            ? ` Sec ${subject.section}`
-            : '';
-          throw new Error(`Pre-assignment conflict for ${subject.courseId}${sec}: Teacher or Year collision`);
+        if (subject.isJointSession && subject.courseId) {
+          const jointKey = `${String(subject.courseId).trim().toUpperCase()}|${day}|${startTime}`;
+          let entry = jointSessionMasks.get(jointKey);
+          if (!entry) {
+            entry = { teacherMasks: {}, yearMasks: {} };
+            jointSessionMasks.set(jointKey, entry);
+          }
+
+          // Check teachers against external timetables (excluding bits placed by same joint session)
+          for (const teacher of subjectTeachers) {
+            const tKey = findTeacherKey(teacher);
+            const tCurrent = (tKey && teacherTimetable[tKey]) || 0n;
+            const tJointOwn = entry.teacherMasks[tKey.toLowerCase()] || 0n;
+            if (((tCurrent & ~tJointOwn) & slotMask) !== 0n) {
+              throw new Error(`Pre-assignment conflict for ${subject.courseId}${sec}: Teacher or Year collision`);
+            }
+          }
+
+          // Check year level against external timetables (excluding bits placed by same joint session)
+          const year = subject.yearLevel;
+          if (year !== undefined && year !== null && year >= 0 && year < yearTimetable.length) {
+            const yCurrent = yearTimetable[year] || 0n;
+            const yJointOwn = entry.yearMasks[year] || 0n;
+            if (((yCurrent & ~yJointOwn) & slotMask) !== 0n) {
+              throw new Error(`Pre-assignment conflict for ${subject.courseId}${sec}: Teacher or Year collision`);
+            }
+          }
+
+          // Reserve bits for all teachers and year level
+          assignSlot(subjectTeachers, subject.yearLevel, slotMask);
+
+          // Record joint session ownership for subsequent sections of the same courseId
+          for (const teacher of subjectTeachers) {
+            const tKey = findTeacherKey(teacher);
+            if (tKey) {
+              const lower = tKey.toLowerCase();
+              entry.teacherMasks[lower] = (entry.teacherMasks[lower] || 0n) | slotMask;
+            }
+          }
+          if (year !== undefined && year !== null && year >= 0 && year < yearTimetable.length) {
+            entry.yearMasks[year] = (entry.yearMasks[year] || 0n) | slotMask;
+          }
+        } else {
+          // Standard non-joint locked subject: any existing bit collision must throw
+          if (checkCollision(subjectTeachers, subject.yearLevel, slotMask)) {
+            throw new Error(`Pre-assignment conflict for ${subject.courseId}${sec}: Teacher or Year collision`);
+          }
+          assignSlot(subjectTeachers, subject.yearLevel, slotMask);
         }
 
-        assignSlot(tKey, subject.yearLevel, slotMask);
         subject.assignedDay = day;
         subject.assignedTime = startTime;
       }
@@ -196,45 +302,62 @@ export function preBlockConstraints(subjectsOrConstraints = [], maybeTeachersOrS
 }
 
 /**
- * Checks for timetable collisions across 2D constraints: teacher and year level timetables.
+ * Checks for timetable collisions across 2D constraints: teacher(s) and year level timetables.
  * Performs a Bitwise AND (&) with the slotMask across both timetables.
  * Returns true if any collision occurs (result !== 0n).
  *
- * @param {string} teacherId
- * @param {number} yearLevel
- * @param {bigint|number} slotMask
+ * Supports:
+ *   checkCollision(teacherIdOrTeachersArray, yearLevel, slotMask)
+ *   checkCollision(subjectInstance, slotMask)
+ *
+ * @param {string|string[]|Object} teacherIdOrSubject
+ * @param {number|bigint} yearLevelOrSlotMask
+ * @param {bigint|number} [slotMask]
  * @returns {boolean} True if collision detected, false if available
  */
-export function checkCollision(teacherId, yearLevel, slotMask) {
-  const mask = typeof slotMask === 'bigint' ? slotMask : BigInt(slotMask);
-  const tKey = findTeacherKey(teacherId);
-  const tMask = (tKey && teacherTimetable[tKey]) || 0n;
+export function checkCollision(teacherIdOrSubject, yearLevelOrSlotMask, slotMask) {
+  const { teachers, year, mask } = parseBitmaskArgs(teacherIdOrSubject, yearLevelOrSlotMask, slotMask);
+
   const yMask =
-    yearLevel !== undefined && yearLevel !== null && yearLevel >= 0 && yearLevel < yearTimetable.length
-      ? yearTimetable[yearLevel] || 0n
+    year !== undefined && year !== null && year >= 0 && year < yearTimetable.length
+      ? yearTimetable[year] || 0n
       : 0n;
 
-  const combined = tMask | yMask;
-  return (combined & mask) !== 0n;
+  if ((yMask & mask) !== 0n) {
+    return true;
+  }
+
+  for (const teacher of teachers) {
+    const tKey = findTeacherKey(teacher);
+    const tMask = (tKey && teacherTimetable[tKey]) || 0n;
+    if ((tMask & mask) !== 0n) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /**
  * Determines which constraint caused the collision (2D: Teacher Collision or Year Collision).
  *
- * @param {string} teacherId
- * @param {number} yearLevel
- * @param {bigint|number} slotMask
+ * @param {string|string[]|Object} teacherIdOrSubject
+ * @param {number|bigint} yearLevelOrSlotMask
+ * @param {bigint|number} [slotMask]
  * @returns {'Teacher Collision'|'Year Collision'|null}
  */
-export function getCollisionDetails(teacherId, yearLevel, slotMask) {
-  const mask = typeof slotMask === 'bigint' ? slotMask : BigInt(slotMask);
-  const tKey = findTeacherKey(teacherId);
-  const tMask = (tKey && teacherTimetable[tKey]) || 0n;
-  if ((tMask & mask) !== 0n) return 'Teacher Collision';
+export function getCollisionDetails(teacherIdOrSubject, yearLevelOrSlotMask, slotMask) {
+  const { teachers, year, mask } = parseBitmaskArgs(teacherIdOrSubject, yearLevelOrSlotMask, slotMask);
+
+  for (const teacher of teachers) {
+    const tKey = findTeacherKey(teacher);
+    const tMask = (tKey && teacherTimetable[tKey]) || 0n;
+    if ((tMask & mask) !== 0n) return 'Teacher Collision';
+  }
 
   const yMask =
-    yearLevel !== undefined && yearLevel !== null && yearLevel >= 0 && yearLevel < yearTimetable.length
-      ? yearTimetable[yearLevel] || 0n
+    year !== undefined && year !== null && year >= 0 && year < yearTimetable.length
+      ? yearTimetable[year] || 0n
       : 0n;
   if ((yMask & mask) !== 0n) return 'Year Collision';
 
@@ -244,33 +367,23 @@ export function getCollisionDetails(teacherId, yearLevel, slotMask) {
 /**
  * Assigns a slot by Bitwise ORing (|) the slotMask into teacherTimetable and yearTimetable.
  *
- * Supports both:
- *   assignSlot(teacherId, yearLevel, slotMask)
+ * Supports:
+ *   assignSlot(teacherIdOrTeachersArray, yearLevel, slotMask)
  * and
  *   assignSlot(subjectInstance, slotMask)
  *
- * @param {string|Object} teacherIdOrSubject
+ * @param {string|string[]|Object} teacherIdOrSubject
  * @param {number|bigint} yearLevelOrSlotMask
  * @param {bigint|number} [slotMask]
  */
 export function assignSlot(teacherIdOrSubject, yearLevelOrSlotMask, slotMask) {
-  let rawTeacherId;
-  let year;
-  let mask;
+  const { teachers, year, mask } = parseBitmaskArgs(teacherIdOrSubject, yearLevelOrSlotMask, slotMask);
 
-  if (typeof teacherIdOrSubject === 'object' && teacherIdOrSubject !== null) {
-    rawTeacherId = teacherIdOrSubject.teacherId;
-    year = teacherIdOrSubject.yearLevel;
-    mask = typeof yearLevelOrSlotMask === 'bigint' ? yearLevelOrSlotMask : BigInt(yearLevelOrSlotMask);
-  } else {
-    rawTeacherId = teacherIdOrSubject;
-    year = yearLevelOrSlotMask;
-    mask = typeof slotMask === 'bigint' ? slotMask : BigInt(slotMask);
-  }
-
-  const teacherId = findTeacherKey(rawTeacherId);
-  if (teacherId) {
-    teacherTimetable[teacherId] = (teacherTimetable[teacherId] || 0n) | mask;
+  for (const rawTeacherId of teachers) {
+    const teacherId = findTeacherKey(rawTeacherId);
+    if (teacherId) {
+      teacherTimetable[teacherId] = (teacherTimetable[teacherId] || 0n) | mask;
+    }
   }
   if (year !== undefined && year !== null && year >= 0 && year < yearTimetable.length) {
     yearTimetable[year] = (yearTimetable[year] || 0n) | mask;
@@ -281,33 +394,23 @@ export function assignSlot(teacherIdOrSubject, yearLevelOrSlotMask, slotMask) {
  * Removes a slot from teacherTimetable and yearTimetable using Bitwise AND NOT (& ~).
  * Used for backtracking (Phase 4) and drag-and-drop validation (Phase 5).
  *
- * Supports both:
- *   removeSlot(teacherId, yearLevel, slotMask)
+ * Supports:
+ *   removeSlot(teacherIdOrTeachersArray, yearLevel, slotMask)
  * and
  *   removeSlot(subjectInstance, slotMask)
  *
- * @param {string|Object} teacherIdOrSubject
+ * @param {string|string[]|Object} teacherIdOrSubject
  * @param {number|bigint} yearLevelOrSlotMask
  * @param {bigint|number} [slotMask]
  */
 export function removeSlot(teacherIdOrSubject, yearLevelOrSlotMask, slotMask) {
-  let rawTeacherId;
-  let year;
-  let mask;
+  const { teachers, year, mask } = parseBitmaskArgs(teacherIdOrSubject, yearLevelOrSlotMask, slotMask);
 
-  if (typeof teacherIdOrSubject === 'object' && teacherIdOrSubject !== null) {
-    rawTeacherId = teacherIdOrSubject.teacherId;
-    year = teacherIdOrSubject.yearLevel;
-    mask = typeof yearLevelOrSlotMask === 'bigint' ? yearLevelOrSlotMask : BigInt(yearLevelOrSlotMask);
-  } else {
-    rawTeacherId = teacherIdOrSubject;
-    year = yearLevelOrSlotMask;
-    mask = typeof slotMask === 'bigint' ? slotMask : BigInt(slotMask);
-  }
-
-  const teacherId = findTeacherKey(rawTeacherId);
-  if (teacherId && teacherTimetable[teacherId] !== undefined) {
-    teacherTimetable[teacherId] &= ~mask;
+  for (const rawTeacherId of teachers) {
+    const teacherId = findTeacherKey(rawTeacherId);
+    if (teacherId && teacherTimetable[teacherId] !== undefined) {
+      teacherTimetable[teacherId] &= ~mask;
+    }
   }
   if (year !== undefined && year !== null && year >= 0 && year < yearTimetable.length) {
     yearTimetable[year] = (yearTimetable[year] || 0n) & ~mask;
@@ -323,6 +426,7 @@ export default {
   createSlotMask,
   normalizeTeacherId,
   findTeacherKey,
+  getSubjectTeachers,
   preBlockTeacherUnavailability,
   preBlockConstraints,
   checkCollision,

@@ -2,6 +2,7 @@ import {
   resetTimetables,
   createSlotMask,
   checkCollision,
+  assignSlot,
   teacherTimetable,
   yearTimetable,
   preBlockTeacherUnavailability,
@@ -15,6 +16,7 @@ import {
   compareMRV,
   quickSort,
   getRemainingValidSlotsCount,
+  scoreCandidateSlot,
   solveSchedule,
   validateMove,
   swapSubjects
@@ -828,5 +830,179 @@ describe('Phase 5: Post-Tuning (Manual Drag-and-Drop validation)', () => {
 
     expect(subB.assignedDay).toBe(dayA);
     expect(subB.assignedTime).toBe(timeA);
+  });
+});
+
+describe('Phase 10: Joint Sessions, CoTeachers & Soft Constraint Scoring', () => {
+  beforeEach(() => {
+    resetTimetables();
+  });
+
+  test('preBlockConstraints allows multiple sections of same courseId to share locked slot when isJointSession === true while blocking other courses & coTeachers', () => {
+    const sec1 = new Subject({
+      courseId: 'GEN101',
+      section: 1,
+      teacherId: 'T_Lead',
+      coTeachers: ['T_AssistA', 'T_AssistB'],
+      hours: 2,
+      yearLevel: 1,
+      isLocked: true,
+      reqDay: 4,
+      reqStartTime: 12,
+      isJointSession: true
+    });
+
+    const sec2 = new Subject({
+      courseId: 'GEN101',
+      section: 2,
+      teacherId: 'T_Lead',
+      coTeachers: ['T_AssistA', 'T_AssistB'],
+      hours: 2,
+      yearLevel: 1,
+      isLocked: true,
+      reqDay: 4,
+      reqStartTime: 12,
+      isJointSession: true
+    });
+
+    // Should NOT throw for joint session sharing exact LockDay and LockStartTime
+    expect(() => preBlockConstraints([sec1, sec2])).not.toThrow();
+
+    expect(sec1.assignedDay).toBe(4);
+    expect(sec1.assignedTime).toBe(12);
+    expect(sec2.assignedDay).toBe(4);
+    expect(sec2.assignedTime).toBe(12);
+
+    const jointMask = createSlotMask(4, 12, 2);
+
+    // Primary teacher, both coTeachers, and Year 1 must all be blocked at Day 4 Slot 12..13
+    expect(checkCollision('T_Lead', 3, jointMask)).toBe(true);
+    expect(checkCollision('T_AssistA', 3, jointMask)).toBe(true);
+    expect(checkCollision('T_AssistB', 3, jointMask)).toBe(true);
+    expect(checkCollision('OtherTeacher', 1, jointMask)).toBe(true);
+
+    // A DIFFERENT course colliding with a coTeacher at the same locked slot must still throw
+    const otherCourse = new Subject({
+      courseId: 'OTHER202',
+      section: 1,
+      teacherId: 'T_AssistA',
+      hours: 2,
+      yearLevel: 2,
+      isLocked: true,
+      reqDay: 4,
+      reqStartTime: 12,
+      isJointSession: true
+    });
+
+    expect(() => preBlockConstraints([otherCourse])).toThrow(
+      'Pre-assignment conflict for OTHER202 Sec 1: Teacher or Year collision'
+    );
+  });
+
+  test('CoTeachers are respected during auto-scheduling to prevent co-teacher double booking', () => {
+    // T_Co is unavailable on Day 0 slots 0..11, only free at 12..15
+    preBlockTeacherUnavailability([
+      {
+        teacherId: 'T_Co',
+        unavailableDay: 0,
+        unavailableStartTime: 0,
+        unavailableHours: 12
+      }
+    ]);
+
+    const teamCourse = new Subject({
+      courseId: 'CAP400',
+      teacherId: 'T_Main',
+      coTeachers: 'T_Co',
+      hours: 3,
+      yearLevel: 4
+    });
+
+    const success = solveSchedule([teamCourse], 0, { totalDays: 1, slotsPerDay: 16 });
+    expect(success).toBe(true);
+    expect(teamCourse.assignedDay).toBe(0);
+    // Must be pushed to >= 12 because T_Co is blocked 0..11
+    expect(teamCourse.assignedTime).toBeGreaterThanOrEqual(12);
+  });
+
+  test('Soft Constraint (a) Lunch Break Protection: avoids lunch slots (12:00-13:00 / 12:30-13:30) when morning or afternoon slots are free', () => {
+    // Block morning slots 0..7 on Day 0 for Year 2 so the solver must choose between lunch (8..10) and afternoon (12..15)
+    const morningMask = createSlotMask(0, 0, 8);
+    assignSlot('T_Other', 2, morningMask);
+
+    const course = new Subject({
+      courseId: 'SOFT_LUNCH',
+      teacherId: 'T_Soft',
+      yearLevel: 2,
+      hours: 2
+    });
+
+    const lunchScore = scoreCandidateSlot(course, 0, 8, { totalDays: 1, slotsPerDay: 16 });
+    const afternoonScore = scoreCandidateSlot(course, 0, 12, { totalDays: 1, slotsPerDay: 16 });
+    expect(afternoonScore).toBeGreaterThan(lunchScore);
+
+    const success = solveSchedule([course], 0, { totalDays: 1, slotsPerDay: 16 });
+    expect(success).toBe(true);
+    expect(course.assignedDay).toBe(0);
+    // Must avoid lunch slots [8, 9] (and 10) and choose afternoon (>= 11)
+    expect(course.assignedTime).toBeGreaterThanOrEqual(11);
+  });
+
+  test('Soft Constraint (a) Lunch Break Fallback: still schedules during lunch if no other slots exist', () => {
+    // Block 0..7 and 10..15, leaving ONLY lunch slots 8..9 free
+    assignSlot('T_Tight', 1, createSlotMask(0, 0, 8));
+    assignSlot('T_Tight', 1, createSlotMask(0, 10, 6));
+
+    const course = new Subject({
+      courseId: 'ONLY_LUNCH',
+      teacherId: 'T_Tight',
+      yearLevel: 1,
+      hours: 2
+    });
+
+    const success = solveSchedule([course], 0, { totalDays: 1, slotsPerDay: 16 });
+    expect(success).toBe(true);
+    expect(course.assignedDay).toBe(0);
+    expect(course.assignedTime).toBe(8);
+  });
+
+  test('Soft Constraint (b) Consecutive Hours Limit: avoids extending beyond 4 consecutive slots without a break when gap slots exist', () => {
+    // Pre-assign a 4-slot morning block (slots 0..3) on Day 0 for T_Break / Year 3
+    assignSlot('T_Break', 3, createSlotMask(0, 0, 4));
+
+    const course = new Subject({
+      courseId: 'SOFT_BREAK',
+      teacherId: 'T_Break',
+      yearLevel: 3,
+      hours: 2
+    });
+
+    // Placing at slot 4 creates 6 consecutive slots; placing at slot 12 leaves a break
+    const adjacentScore = scoreCandidateSlot(course, 0, 4, { totalDays: 1, slotsPerDay: 16 });
+    const withBreakScore = scoreCandidateSlot(course, 0, 12, { totalDays: 1, slotsPerDay: 16 });
+    expect(withBreakScore).toBeGreaterThan(adjacentScore);
+
+    const success = solveSchedule([course], 0, { totalDays: 1, slotsPerDay: 16 });
+    expect(success).toBe(true);
+    expect(course.assignedDay).toBe(0);
+    // Must leave at least a 1-slot break (startTime >= 5) instead of attaching directly at slot 4
+    expect(course.assignedTime).toBeGreaterThan(4);
+  });
+
+  test('Soft Constraint (c) Weekly Distribution: spreads courses evenly across Monday-Friday instead of cramming into Monday/Tuesday', () => {
+    const courses = [
+      new Subject({ courseId: 'DIST_1', teacherId: 'T_D1', yearLevel: 2, hours: 3 }),
+      new Subject({ courseId: 'DIST_2', teacherId: 'T_D2', yearLevel: 2, hours: 3 }),
+      new Subject({ courseId: 'DIST_3', teacherId: 'T_D3', yearLevel: 2, hours: 3 }),
+      new Subject({ courseId: 'DIST_4', teacherId: 'T_D4', yearLevel: 2, hours: 3 }),
+      new Subject({ courseId: 'DIST_5', teacherId: 'T_D5', yearLevel: 2, hours: 3 })
+    ];
+
+    const success = solveSchedule(courses, 0, { totalDays: 5, slotsPerDay: 16 });
+    expect(success).toBe(true);
+
+    // All 5 courses for Year 2 should be distributed across all 5 distinct days (Mon-Fri)
+    const assignedDays = new Set(courses.map((c) => c.assignedDay));
+    expect(assignedDays.size).toBe(5);
   });
 });

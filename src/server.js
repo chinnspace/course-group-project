@@ -271,6 +271,8 @@ app.post('/api/schedule/auto', (req, res) => {
             yearLevel: s.yearLevel,
             courseType: s.courseType,
             isLocked: s.isLocked,
+            isJointSession: Boolean(s.isJointSession),
+            coTeachers: Array.isArray(s.coTeachers) ? s.coTeachers : [],
             assignedDay: s.assignedDay,
             assignedTime: s.assignedTime
           });
@@ -326,6 +328,8 @@ app.get('/api/schedule/year/:year', (req, res) => {
         yearLevel: s.yearLevel,
         courseType: s.courseType,
         isLocked: s.isLocked,
+        isJointSession: Boolean(s.isJointSession),
+        coTeachers: Array.isArray(s.coTeachers) ? s.coTeachers : [],
         assignedDay: s.assignedDay,
         assignedTime: s.assignedTime
       }))
@@ -371,6 +375,8 @@ app.get('/api/schedule/teacher/:teacherId', (req, res) => {
         yearLevel: s.yearLevel,
         courseType: s.courseType,
         isLocked: s.isLocked,
+        isJointSession: Boolean(s.isJointSession),
+        coTeachers: Array.isArray(s.coTeachers) ? s.coTeachers : [],
         assignedDay: s.assignedDay,
         assignedTime: s.assignedTime
       }))
@@ -516,6 +522,8 @@ app.post('/api/schedule/move', (req, res) => {
         yearLevel: subject.yearLevel,
         courseType: subject.courseType,
         isLocked: subject.isLocked,
+        isJointSession: Boolean(subject.isJointSession),
+        coTeachers: Array.isArray(subject.coTeachers) ? subject.coTeachers : [],
         assignedDay: subject.assignedDay,
         assignedTime: subject.assignedTime
       }
@@ -563,6 +571,8 @@ app.get('/api/search/:courseId', (req, res) => {
         yearLevel: s.yearLevel,
         courseType: s.courseType,
         isLocked: s.isLocked,
+        isJointSession: Boolean(s.isJointSession),
+        coTeachers: Array.isArray(s.coTeachers) ? s.coTeachers : [],
         assignedDay: s.assignedDay,
         assignedTime: s.assignedTime
       }))

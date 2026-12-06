@@ -184,19 +184,45 @@ describe('Phase 7: Web Server and REST API Endpoints', () => {
   });
 
   test('POST /api/schedule/move allows valid drag-and-drop move', async () => {
-    // Move ENE210 sec 1 to Day 3 at slot 0 (which is completely free)
+    // Query current Year 2 and T_Wichai schedules to pick a guaranteed free slot different from ENE210 Sec 1's current slot
+    const year2Res = await request('GET', '/api/schedule/year/2');
+    const wichaiRes = await request('GET', '/api/schedule/teacher/T_Wichai');
+    const sec1 = year2Res.body.subjects.find((s) => s.courseId === 'ENE210' && s.section === 1);
+    const occupied = [...year2Res.body.subjects, ...wichaiRes.body.subjects].filter(
+      (s) => !(s.courseId === 'ENE210' && s.section === 1)
+    );
+
+    let targetDay = 0;
+    let targetTime = 12;
+    outer: for (let d = 0; d < 5; d++) {
+      for (let t = 0; t <= 16 - sec1.hours; t += 4) {
+        if (d === sec1.assignedDay && t === sec1.assignedTime) continue;
+        // Respect T_Wichai's unavailability on Day 4 slots 0..3
+        if (d === 4 && t < 4) continue;
+        const collides = occupied.some((o) => {
+          if (o.assignedDay !== d) return false;
+          return !(t + sec1.hours <= o.assignedTime || o.assignedTime + o.hours <= t);
+        });
+        if (!collides) {
+          targetDay = d;
+          targetTime = t;
+          break outer;
+        }
+      }
+    }
+
     const res = await request('POST', '/api/schedule/move', {
       courseId: 'ENE210',
       section: 1,
-      newDay: 3,
-      newStartTime: 0
+      newDay: targetDay,
+      newStartTime: targetTime
     });
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.valid).toBe(true);
-    expect(res.body.subject.assignedDay).toBe(3);
-    expect(res.body.subject.assignedTime).toBe(0);
+    expect(res.body.subject.assignedDay).toBe(targetDay);
+    expect(res.body.subject.assignedTime).toBe(targetTime);
   });
 
   test('POST /api/schedule/move rejects collision and returns error message', async () => {

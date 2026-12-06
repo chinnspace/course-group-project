@@ -143,6 +143,12 @@ export function parseSubjectsCSV(filePath = 'data/Sample_Subjects_Input_Database
     const courseType = getColumnValue(record, 'CourseType', 'courseType', 'course_type') || 'Department';
     const lockDay = parseInt(getColumnValue(record, 'LockDay', 'lockDay', 'lock_day') || '-1', 10);
     const lockStartTime = parseInt(getColumnValue(record, 'LockStartTime', 'lockStartTime', 'lock_start_time') || '-1', 10);
+    const rawJoint = (getColumnValue(record, 'IsJointSession', 'isJointSession', 'is_joint_session') || '').trim().toLowerCase();
+    const isJointSession = rawJoint === 'true' || rawJoint === '1' || rawJoint === 'yes';
+    const rawCoTeachers = (getColumnValue(record, 'CoTeachers', 'coTeachers', 'co_teachers') || '').trim();
+    const coTeachers = rawCoTeachers
+      ? rawCoTeachers.split(';').map((t) => t.trim()).filter(Boolean)
+      : [];
 
     const isLocked = lockDay !== -1;
     const count = Number.isNaN(sectionsCount) || sectionsCount < 1 ? 1 : sectionsCount;
@@ -161,7 +167,9 @@ export function parseSubjectsCSV(filePath = 'data/Sample_Subjects_Input_Database
         reqDay: lockDay,
         reqStartTime: lockStartTime,
         assignedDay: null,
-        assignedTime: null
+        assignedTime: null,
+        isJointSession,
+        coTeachers
       });
       subjectList.append(sectionSubject);
     }

@@ -268,4 +268,47 @@ describe('Phase 1: CSV Parser', () => {
       unavailableHours: 16
     });
   });
+
+  test('Subject model supports isJointSession and coTeachers with defaults and cloning', () => {
+    const defaultSub = new Subject({ courseId: 'DEF101' });
+    expect(defaultSub.isJointSession).toBe(false);
+    expect(defaultSub.coTeachers).toEqual([]);
+    expect(defaultSub.getAllTeachers()).toEqual([]);
+
+    const jointSub = new Subject({
+      courseId: 'JOINT202',
+      teacherId: 'T_Primary',
+      isJointSession: 'true',
+      coTeachers: ' T_A ; T_B ; T_Primary '
+    });
+    expect(jointSub.isJointSession).toBe(true);
+    expect(jointSub.coTeachers).toEqual(['T_A', 'T_B', 'T_Primary']);
+    expect(jointSub.getAllTeachers()).toEqual(['T_Primary', 'T_A', 'T_B']);
+
+    const falseFlagSub = new Subject({ courseId: 'NOJOINT', isJointSession: 'false' });
+    expect(falseFlagSub.isJointSession).toBe(false);
+
+    const cloned = jointSub.clone({ section: 2 });
+    expect(cloned.isJointSession).toBe(true);
+    expect(cloned.coTeachers).toEqual(['T_A', 'T_B', 'T_Primary']);
+    expect(cloned.coTeachers).not.toBe(jointSub.coTeachers);
+  });
+
+  test('parseSubjectsCSV parses IsJointSession and CoTeachers columns from sample CSV', () => {
+    const list = parseSubjectsCSV(subjectsPath);
+    const subjects = list.toArray();
+
+    // GEN101 has IsJointSession = true
+    const gen101 = subjects.filter((s) => s.courseId === 'GEN101');
+    expect(gen101).toHaveLength(4);
+    gen101.forEach((s) => {
+      expect(s.isJointSession).toBe(true);
+      expect(s.coTeachers).toEqual([]);
+    });
+
+    // ENE499 has CoTeachers = T_Piti
+    const ene499 = subjects.find((s) => s.courseId === 'ENE499');
+    expect(ene499.isJointSession).toBe(false);
+    expect(ene499.coTeachers).toEqual(['T_Piti']);
+  });
 });

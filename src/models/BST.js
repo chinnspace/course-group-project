@@ -65,13 +65,24 @@ export class BST {
       this.scheduleByYear[year].push(subject);
     }
 
-    // Update Secondary Index 2 (scheduleByTeacher) in O(1) time
-    const teacherId = subject.teacherId;
-    if (teacherId) {
-      if (!this.scheduleByTeacher[teacherId]) {
-        this.scheduleByTeacher[teacherId] = [];
+    // Update Secondary Index 2 (scheduleByTeacher) in O(1) time for primary & coTeachers
+    const seenTeachers = new Set();
+    const teachersToIndex = [
+      subject.teacherId,
+      ...(Array.isArray(subject.coTeachers) ? subject.coTeachers : [])
+    ];
+    for (const rawTeacher of teachersToIndex) {
+      const teacherId = rawTeacher ? String(rawTeacher).trim() : '';
+      if (teacherId) {
+        const lower = teacherId.toLowerCase();
+        if (!seenTeachers.has(lower)) {
+          seenTeachers.add(lower);
+          if (!this.scheduleByTeacher[teacherId]) {
+            this.scheduleByTeacher[teacherId] = [];
+          }
+          this.scheduleByTeacher[teacherId].push(subject);
+        }
       }
-      this.scheduleByTeacher[teacherId].push(subject);
     }
 
     return this;
