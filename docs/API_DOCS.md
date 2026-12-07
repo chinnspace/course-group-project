@@ -192,6 +192,20 @@ Retrieves scheduled subjects for a specific teacher (including co-taught courses
 
 ---
 
+### `GET /api/schedule/unscheduled`
+Returns all subjects in the active dataset that are currently unscheduled (`assignedDay === -1`, `null`, or `undefined`), powering the UI Unscheduled Subjects Drawer.
+
+- **Success Response (`200 OK`):**
+```json
+{
+  "success": true,
+  "count": 0,
+  "subjects": []
+}
+```
+
+---
+
 ### `GET /api/teachers`
 Returns the sorted list of unique teachers from the loaded `teachers.csv` and `subjects.csv` datasets (including `coTeachers`). Returns `teachers: []` when no dataset is loaded.
 

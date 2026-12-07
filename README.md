@@ -203,3 +203,11 @@ CourseID,CourseName,TeacherID,Hours,Sections,YearLevel,CourseType,LockDay,LockSt
 MTH101,Calculus I,T_Smith,3,1,1,Compulsory,0,4,false,
 CS201,Data Structures,T_Lee,3,2,2,Department,-1,-1,false,T_Smith
 ```
+
+---
+
+## 5. Documentation
+
+- **[User Guide (docs/USER_GUIDE.md)](docs/USER_GUIDE.md)** — End-user manual for the desktop app (CSV preparation, uploading, Teacher Filter batch scheduling, Drag-and-Drop, export, and troubleshooting).
+- **[Architecture & Algorithms (docs/ARCHITECTURE.md)](docs/ARCHITECTURE.md)** — Deep dive into `Subject`, `LinkedList`, `BST` + secondary indexes, 2D `BigInt` bitmasking, `preBlockConstraints`, MRV heuristics, and recursive backtracking.
+- **[REST API Reference (docs/API_DOCS.md)](docs/API_DOCS.md)** — Complete specification of all Express endpoints, request payloads, success responses, and `400`/`404`/`409` error handling.

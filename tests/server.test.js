@@ -236,6 +236,34 @@ describe('Phase 7: Web Server and REST API Endpoints', () => {
     }
   });
 
+  test('GET /api/schedule/unscheduled lists unassigned subjects after batch scheduling and supports placing via POST /api/schedule/move', async () => {
+    // Schedule ONLY T_Wichai so other unlocked teachers' subjects remain unscheduled
+    const batchRes = await request('POST', '/api/schedule/auto', {
+      reset: true,
+      teacherIds: ['T_Wichai']
+    });
+    expect(batchRes.status).toBe(200);
+
+    const unschedRes = await request('GET', '/api/schedule/unscheduled');
+    expect(unschedRes.status).toBe(200);
+    expect(unschedRes.body.success).toBe(true);
+    expect(unschedRes.body.count).toBeGreaterThan(0);
+
+    // Drag/place the first unscheduled subject into a valid slot via POST /api/schedule/move
+    const target = unschedRes.body.subjects[0];
+    const moveRes = await request('POST', '/api/schedule/move', {
+      courseId: target.courseId,
+      section: target.section,
+      newDay: 3,
+      newStartTime: 12
+    });
+    expect(moveRes.status).toBe(200);
+    expect(moveRes.body.valid).toBe(true);
+
+    const afterUnsched = await request('GET', '/api/schedule/unscheduled');
+    expect(afterUnsched.body.count).toBe(unschedRes.body.count - 1);
+  });
+
   test('GET /api/teachers returns unique teachers with their metadata', async () => {
     const res = await request('GET', '/api/teachers');
 

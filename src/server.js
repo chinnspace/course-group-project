@@ -613,6 +613,47 @@ app.get('/api/schedule/teacher/:teacherId', (req, res) => {
 });
 
 /**
+ * GET /api/schedule/unscheduled
+ * Returns all subjects currently unscheduled (assignedDay === -1, null, or undefined).
+ */
+app.get('/api/schedule/unscheduled', (req, res) => {
+  try {
+    const unscheduled = [];
+    if (activeSubjectsList) {
+      for (const s of activeSubjectsList) {
+        if (s.assignedDay === -1 || s.assignedDay === null || s.assignedDay === undefined) {
+          unscheduled.push({
+            courseId: s.courseId,
+            courseName: s.courseName,
+            teacherId: s.teacherId,
+            section: s.section,
+            hours: s.hours,
+            yearLevel: s.yearLevel,
+            courseType: s.courseType,
+            isLocked: Boolean(s.isLocked),
+            isJointSession: Boolean(s.isJointSession),
+            coTeachers: Array.isArray(s.coTeachers) ? s.coTeachers : [],
+            assignedDay: s.assignedDay ?? -1,
+            assignedTime: s.assignedTime ?? -1
+          });
+        }
+      }
+    }
+
+    return res.json({
+      success: true,
+      count: unscheduled.length,
+      subjects: unscheduled
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+/**
  * GET /api/teachers
  * Returns unique teachers available from the teacher database and subjects database.
  */

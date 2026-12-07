@@ -50,6 +50,31 @@ const teachersFileInput = document.getElementById('teachersFileInput');
 const teachersUploadStatus = document.getElementById('teachersUploadStatus');
 const uploadReloadAllBtn = document.getElementById('uploadReloadAllBtn');
 
+// Unified layout / onboarding elements
+const toggleCsvPanelBtn = document.getElementById('toggleCsvPanelBtn');
+const closeImportBarBtn = document.getElementById('closeImportBarBtn');
+const dataImportBar = document.getElementById('dataImportBar');
+const onboardingView = document.getElementById('onboardingView');
+const workspaceView = document.getElementById('workspaceView');
+const onboardingUploadBtn = document.getElementById('onboardingUploadBtn');
+const onboardingLoadWorkspaceBtn = document.getElementById('onboardingLoadWorkspaceBtn');
+const onboardingValidationError = document.getElementById('onboardingValidationError');
+const teacherFilterDropdown = document.getElementById('teacherFilterDropdown');
+const teacherFilterDropdownBtn = document.getElementById('teacherFilterDropdownBtn');
+const teacherFilterMenu = document.getElementById('teacherFilterMenu');
+const onboardingDropzones = [
+  {
+    zone: document.getElementById('onboardingTeachersDropzone'),
+    input: document.getElementById('onboardingTeachersCsvInput'),
+    label: document.getElementById('onboardingTeachersFileName')
+  },
+  {
+    zone: document.getElementById('onboardingSubjectsDropzone'),
+    input: document.getElementById('onboardingSubjectsCsvInput'),
+    label: document.getElementById('onboardingSubjectsFileName')
+  }
+];
+
 // Teacher Filter Panel Elements
 const teacherCheckboxesContainer = document.getElementById('teacherCheckboxesContainer');
 const selectAllTeachersBtn = document.getElementById('selectAllTeachersBtn');
@@ -59,9 +84,30 @@ const selectedTeachersBadge = document.getElementById('selectedTeachersBadge');
 // View Mode Toggle Elements
 const viewModeYearBtn = document.getElementById('viewModeYearBtn');
 const viewModeTeacherBtn = document.getElementById('viewModeTeacherBtn');
+const viewModeSplitBtn = document.getElementById('viewModeSplitBtn');
 const yearTabsContainer = document.getElementById('yearTabsContainer');
 const teacherSelectContainer = document.getElementById('teacherSelectContainer');
 const teacherSelectDropdown = document.getElementById('teacherSelectDropdown');
+
+// Split View Elements
+const singleTimetableCard = document.getElementById('singleTimetableCard');
+const splitViewContainer = document.getElementById('splitViewContainer');
+const splitYearTitle = document.getElementById('splitYearTitle');
+const splitYearCountBadge = document.getElementById('splitYearCountBadge');
+const splitYearGrid = document.getElementById('splitYearGrid');
+const splitTeacherTitle = document.getElementById('splitTeacherTitle');
+const splitTeacherCountBadge = document.getElementById('splitTeacherCountBadge');
+const splitTeacherDropdown = document.getElementById('splitTeacherDropdown');
+const splitTeacherGrid = document.getElementById('splitTeacherGrid');
+const splitTabButtons = document.querySelectorAll('.split-tab-btn');
+
+// Unscheduled Subjects Drawer Elements
+const toggleUnscheduledBtn = document.getElementById('toggleUnscheduledBtn');
+const unscheduledToggleCount = document.getElementById('unscheduledToggleCount');
+const unscheduledDrawer = document.getElementById('unscheduledDrawer');
+const unscheduledDrawerBadge = document.getElementById('unscheduledDrawerBadge');
+const closeUnscheduledDrawerBtn = document.getElementById('closeUnscheduledDrawerBtn');
+const unscheduledList = document.getElementById('unscheduledList');
 
 const tabSubjectLock = document.getElementById('tabSubjectLock');
 const tabTeacherBlock = document.getElementById('tabTeacherBlock');
@@ -92,6 +138,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   updateRestoreLocalButtonVisibility();
   await fetchDatasetStatus();
   await fetchTeachers();
+  await loadUnscheduledSubjects();
   loadYearSchedule(currentYear);
 });
 
@@ -99,18 +146,30 @@ document.addEventListener('DOMContentLoaded', async () => {
  * Attaches event listeners to buttons and UI controls.
  */
 function setupEventListeners() {
-  // Year tab buttons
+  // Year tab buttons (main controls bar)
   tabButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
-      tabButtons.forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      currentYear = parseInt(btn.dataset.year, 10);
-      loadYearSchedule(currentYear);
+      syncYearTabSelection(parseInt(btn.dataset.year, 10));
+      if (viewMode === 'split') {
+        loadSplitView();
+      } else {
+        loadYearSchedule(currentYear);
+      }
+    });
+  });
+
+  // Split view left-pane Year tab buttons
+  splitTabButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      syncYearTabSelection(parseInt(btn.dataset.splitYear, 10));
+      loadSplitView();
     });
   });
 
   // Auto-schedule button
   autoScheduleBtn.addEventListener('click', handleAutoSchedule);
+
+  setupOnboardingAndLayoutListeners();
 
   // Export, Print PDF & Workspace Persistence buttons
   if (exportCsvBtn) exportCsvBtn.addEventListener('click', handleExportCSV);
@@ -212,11 +271,41 @@ function setupEventListeners() {
     viewModeTeacherBtn.addEventListener('click', () => switchViewMode('teacher'));
   }
 
-  // Teacher Select Dropdown in Teacher View Mode
+  if (viewModeSplitBtn) {
+    viewModeSplitBtn.addEventListener('click', () => switchViewMode('split'));
+  }
+
+  // Unscheduled Subjects Drawer toggle & close buttons
+  if (toggleUnscheduledBtn && unscheduledDrawer) {
+    toggleUnscheduledBtn.addEventListener('click', () => {
+      unscheduledDrawer.classList.toggle('collapsed');
+    });
+  }
+
+  if (closeUnscheduledDrawerBtn && unscheduledDrawer) {
+    closeUnscheduledDrawerBtn.addEventListener('click', () => {
+      unscheduledDrawer.classList.add('collapsed');
+    });
+  }
+
+  // Teacher Select Dropdown in Teacher View & Split View modes
   if (teacherSelectDropdown) {
     teacherSelectDropdown.addEventListener('change', (e) => {
       currentTeacherId = e.target.value;
-      loadTeacherSchedule(currentTeacherId);
+      if (splitTeacherDropdown) splitTeacherDropdown.value = currentTeacherId;
+      if (viewMode === 'split') {
+        loadSplitView();
+      } else {
+        loadTeacherSchedule(currentTeacherId);
+      }
+    });
+  }
+
+  if (splitTeacherDropdown) {
+    splitTeacherDropdown.addEventListener('change', (e) => {
+      currentTeacherId = e.target.value;
+      if (teacherSelectDropdown) teacherSelectDropdown.value = currentTeacherId;
+      loadSplitView();
     });
   }
 }
@@ -246,24 +335,138 @@ async function fetchDatasetStatus() {
 /**
  * Updates the UI status indicators (e.g., Teachers: Loaded (10) / Subjects: Loaded (25)).
  */
+function updateAppViewState() {
+  const loaded = datasetState.totalSubjects > 0;
+  if (onboardingView) onboardingView.classList.toggle('hidden', loaded);
+  if (workspaceView) workspaceView.classList.toggle('hidden', !loaded);
+  if (!loaded && dataImportBar) dataImportBar.classList.add('collapsed');
+}
+
+/**
+ * Wires onboarding dropzones, upload, CSV panel toggle and teacher filter dropdown.
+ */
+function setupOnboardingAndLayoutListeners() {
+  onboardingDropzones.forEach(({ zone, input, label }) => {
+    if (!zone || !input) return;
+    const refresh = () => {
+      const f = input.files && input.files[0];
+      if (label) label.textContent = f ? f.name : 'No file selected';
+      zone.classList.toggle('has-file', Boolean(f));
+    };
+    input.addEventListener('change', refresh);
+    zone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      zone.classList.add('drag-over');
+    });
+    zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+    zone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      zone.classList.remove('drag-over');
+      const files = e.dataTransfer && e.dataTransfer.files;
+      if (files && files.length > 0) {
+        input.files = files;
+        refresh();
+      }
+    });
+  });
+
+  if (onboardingUploadBtn) onboardingUploadBtn.addEventListener('click', handleOnboardingUpload);
+  if (onboardingLoadWorkspaceBtn && workspaceFileInput) {
+    onboardingLoadWorkspaceBtn.addEventListener('click', () => workspaceFileInput.click());
+  }
+
+  if (toggleCsvPanelBtn) {
+    toggleCsvPanelBtn.addEventListener('click', () => {
+      if (datasetState.totalSubjects > 0 && dataImportBar) {
+        dataImportBar.classList.toggle('collapsed');
+      } else if (onboardingView) {
+        onboardingView.scrollIntoView({ behavior: 'smooth' });
+      }
+    });
+  }
+  if (closeImportBarBtn && dataImportBar) {
+    closeImportBarBtn.addEventListener('click', () => dataImportBar.classList.add('collapsed'));
+  }
+
+  if (teacherFilterDropdownBtn && teacherFilterMenu) {
+    teacherFilterDropdownBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const nowHidden = teacherFilterMenu.classList.toggle('hidden');
+      teacherFilterDropdownBtn.setAttribute('aria-expanded', String(!nowHidden));
+    });
+    document.addEventListener('click', (e) => {
+      if (teacherFilterDropdown && !teacherFilterDropdown.contains(e.target)) {
+        teacherFilterMenu.classList.add('hidden');
+        teacherFilterDropdownBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+}
+
+/**
+ * Uploads files chosen in the onboarding card and opens the workspace.
+ */
+async function handleOnboardingUpload() {
+  const [t, s] = onboardingDropzones.map((d) => d.input && d.input.files && d.input.files[0]);
+  const setErr = (msg) => {
+    if (!onboardingValidationError) return;
+    onboardingValidationError.textContent = msg ? `⚠️ ${msg}` : '';
+    onboardingValidationError.classList.toggle('hidden', !msg);
+  };
+  if (!t && !s) {
+    setErr('Please choose teachers.csv and subjects.csv first.');
+    return;
+  }
+  const originalHtml = onboardingUploadBtn.innerHTML;
+  onboardingUploadBtn.disabled = true;
+  onboardingUploadBtn.textContent = 'Uploading...';
+  try {
+    const formData = new FormData();
+    if (t) formData.append('teachers', t);
+    if (s) formData.append('subjects', s);
+    const res = await fetch('/api/upload', { method: 'POST', body: formData });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      const msg = data.error || 'CSV validation failed.';
+      setErr(msg);
+      showNotification('danger', `Upload rejected: ${msg}`);
+      return;
+    }
+    setErr(null);
+    await fetchDatasetStatus();
+    await fetchTeachers();
+    await loadUnscheduledSubjects();
+    refreshCurrentView();
+    autoSaveWorkspaceToLocalStorage();
+    showNotification('success', 'Dataset loaded. Workspace opened!');
+  } catch (err) {
+    setErr(err.message);
+    showNotification('danger', `Network error during upload: ${err.message}`);
+  } finally {
+    onboardingUploadBtn.disabled = false;
+    onboardingUploadBtn.innerHTML = originalHtml;
+  }
+}
+
 function renderDatasetStatusBadges() {
+  updateAppViewState();
   if (teachersLoadedBadge) {
     if (datasetState.hasTeachersLoaded) {
       const count = datasetState.teachersRecordsCount || datasetState.uniqueTeachersCount;
-      teachersLoadedBadge.textContent = `Teachers: Loaded (${count})`;
+      teachersLoadedBadge.textContent = `Teachers: ${count}`;
       teachersLoadedBadge.className = 'dataset-status-badge is-loaded';
     } else {
-      teachersLoadedBadge.textContent = 'Teachers: Not Loaded';
+      teachersLoadedBadge.textContent = 'Teachers: 0';
       teachersLoadedBadge.className = 'dataset-status-badge is-empty';
     }
   }
 
   if (subjectsLoadedBadge) {
     if (datasetState.hasSubjectsLoaded || datasetState.totalSubjects > 0) {
-      subjectsLoadedBadge.textContent = `Subjects: Loaded (${datasetState.totalSubjects})`;
+      subjectsLoadedBadge.textContent = `Subjects: ${datasetState.totalSubjects}`;
       subjectsLoadedBadge.className = 'dataset-status-badge is-loaded';
     } else {
-      subjectsLoadedBadge.textContent = 'Subjects: Not Loaded';
+      subjectsLoadedBadge.textContent = 'Subjects: 0';
       subjectsLoadedBadge.className = 'dataset-status-badge is-empty';
     }
   }
@@ -372,38 +575,154 @@ function updateSelectedTeachersBadge() {
 }
 
 /**
- * Populates options in the teacher select dropdown for Teacher View mode.
+ * Synchronizes Year Level tab active styling across main bar and Split View left pane.
+ *
+ * @param {number} year
+ */
+function syncYearTabSelection(year) {
+  currentYear = year;
+  tabButtons.forEach((b) => {
+    b.classList.toggle('active', parseInt(b.dataset.year, 10) === year);
+  });
+  splitTabButtons.forEach((b) => {
+    b.classList.toggle('active', parseInt(b.dataset.splitYear, 10) === year);
+  });
+}
+
+/**
+ * Populates options in both the main Teacher View dropdown and Split View Teacher dropdown.
  */
 function populateTeacherDropdown() {
-  if (!teacherSelectDropdown) return;
-  teacherSelectDropdown.innerHTML = '';
-  allTeachers.forEach((teacher) => {
-    const opt = document.createElement('option');
-    opt.value = teacher.id;
-    opt.textContent = `${teacher.name} (${teacher.id})`;
-    teacherSelectDropdown.appendChild(opt);
+  const dropdowns = [teacherSelectDropdown, splitTeacherDropdown].filter(Boolean);
+  dropdowns.forEach((dd) => {
+    dd.innerHTML = '';
+    allTeachers.forEach((teacher) => {
+      const opt = document.createElement('option');
+      opt.value = teacher.id;
+      opt.textContent = `${teacher.name} (${teacher.id})`;
+      dd.appendChild(opt);
+    });
+    if (currentTeacherId) {
+      dd.value = currentTeacherId;
+    }
   });
-  if (currentTeacherId) {
-    teacherSelectDropdown.value = currentTeacherId;
+}
+
+/**
+ * Fetches all currently unscheduled subjects (assignedDay === -1 / null) and renders the drawer.
+ */
+async function loadUnscheduledSubjects() {
+  try {
+    const res = await fetch('/api/schedule/unscheduled');
+    const data = await res.json();
+    if (data.success && Array.isArray(data.subjects)) {
+      renderUnscheduledDrawer(data.subjects);
+    }
+  } catch (err) {
+    console.error('Failed to fetch unscheduled subjects:', err);
   }
 }
 
 /**
- * Switches between Year Level timetable view and Individual Teacher timetable view.
+ * Renders draggable course cards inside the collapsible Unscheduled Subjects Drawer.
  *
- * @param {'year'|'teacher'} mode
+ * @param {Array<Object>} subjects
+ */
+function renderUnscheduledDrawer(subjects) {
+  const count = subjects.length;
+  if (unscheduledToggleCount) unscheduledToggleCount.textContent = count;
+  if (unscheduledDrawerBadge) unscheduledDrawerBadge.textContent = count;
+  if (!unscheduledList) return;
+
+  unscheduledList.innerHTML = '';
+
+  if (count === 0) {
+    unscheduledList.innerHTML =
+      '<p class="text-muted" style="font-size: 0.8rem;">All loaded subjects are currently scheduled.</p>';
+    return;
+  }
+
+  subjects.forEach((course) => {
+    const card = document.createElement('div');
+    const isCompulsory = course.courseType === 'Compulsory' || Boolean(course.isLocked);
+    card.className = `unscheduled-card ${isCompulsory ? 'compulsory' : ''}`;
+    card.draggable = !course.isLocked;
+    card.setAttribute('draggable', course.isLocked ? 'false' : 'true');
+
+    card.innerHTML = `
+      <div class="card-top">
+        <span class="course-id">${course.courseId}</span>
+        <span class="section-tag">Sec ${course.section}</span>
+      </div>
+      <div class="course-name" title="${course.courseName}">${course.courseName || course.courseId}</div>
+      <div class="card-bottom">
+        <span class="time-info">⏱ ${course.hours} slots</span>
+        <span class="teacher-info">👤 ${course.teacherId} | Y${course.yearLevel}</span>
+      </div>
+    `;
+
+    card.addEventListener('dragstart', (e) => {
+      if (course.isLocked) {
+        e.preventDefault();
+        return false;
+      }
+      draggedCourseData = {
+        courseId: course.courseId,
+        section: course.section,
+        hours: course.hours,
+        currentDay: -1,
+        currentTime: -1,
+        fromUnscheduled: true
+      };
+      card.classList.add('is-dragging');
+      e.dataTransfer.setData('text/plain', JSON.stringify(draggedCourseData));
+      e.dataTransfer.effectAllowed = 'move';
+    });
+
+    card.addEventListener('dragend', () => {
+      card.classList.remove('is-dragging');
+    });
+
+    unscheduledList.appendChild(card);
+  });
+}
+
+/**
+ * Switches between Year Level view, Individual Teacher view, and side-by-side Split View.
+ *
+ * @param {'year'|'teacher'|'split'} mode
  */
 function switchViewMode(mode) {
   viewMode = mode;
+
+  if (viewModeYearBtn) viewModeYearBtn.classList.toggle('active', mode === 'year');
+  if (viewModeTeacherBtn) viewModeTeacherBtn.classList.toggle('active', mode === 'teacher');
+  if (viewModeSplitBtn) viewModeSplitBtn.classList.toggle('active', mode === 'split');
+
+  if (mode === 'split') {
+    if (singleTimetableCard) singleTimetableCard.classList.add('hidden');
+    if (splitViewContainer) splitViewContainer.classList.remove('hidden');
+    if (yearTabsContainer) yearTabsContainer.classList.remove('hidden');
+    if (teacherSelectContainer) teacherSelectContainer.classList.remove('hidden');
+
+    if (!currentTeacherId && allTeachers.length > 0) {
+      currentTeacherId = allTeachers[0].id;
+    }
+    if (teacherSelectDropdown && currentTeacherId) teacherSelectDropdown.value = currentTeacherId;
+    if (splitTeacherDropdown && currentTeacherId) splitTeacherDropdown.value = currentTeacherId;
+    syncYearTabSelection(currentYear);
+    loadSplitView();
+    return;
+  }
+
+  if (singleTimetableCard) singleTimetableCard.classList.remove('hidden');
+  if (splitViewContainer) splitViewContainer.classList.add('hidden');
+
   if (mode === 'year') {
-    if (viewModeYearBtn) viewModeYearBtn.classList.add('active');
-    if (viewModeTeacherBtn) viewModeTeacherBtn.classList.remove('active');
     if (yearTabsContainer) yearTabsContainer.classList.remove('hidden');
     if (teacherSelectContainer) teacherSelectContainer.classList.add('hidden');
     loadYearSchedule(currentYear);
   } else {
-    if (viewModeTeacherBtn) viewModeTeacherBtn.classList.add('active');
-    if (viewModeYearBtn) viewModeYearBtn.classList.remove('active');
     if (yearTabsContainer) yearTabsContainer.classList.add('hidden');
     if (teacherSelectContainer) teacherSelectContainer.classList.remove('hidden');
 
@@ -414,6 +733,39 @@ function switchViewMode(mode) {
       teacherSelectDropdown.value = currentTeacherId;
     }
     loadTeacherSchedule(currentTeacherId);
+  }
+}
+
+/**
+ * Loads and synchronizes both side-by-side Split View grids (Year Level on left, Teacher on right).
+ */
+async function loadSplitView() {
+  if (splitYearTitle) splitYearTitle.textContent = `Year ${currentYear} Timetable`;
+  const teacher = allTeachers.find((t) => t.id === currentTeacherId);
+  const teacherLabel = teacher ? `${teacher.name} (${teacher.id})` : currentTeacherId || 'No Teacher Selected';
+  if (splitTeacherTitle) splitTeacherTitle.textContent = `👨‍🏫 ${teacherLabel}`;
+
+  try {
+    const yearPromise = fetch(`/api/schedule/year/${currentYear}`).then((r) => r.json());
+    const teacherPromise = currentTeacherId
+      ? fetch(`/api/schedule/teacher/${encodeURIComponent(currentTeacherId)}`).then((r) => r.json())
+      : Promise.resolve({ success: true, subjects: [] });
+
+    const [yearData, teacherData] = await Promise.all([yearPromise, teacherPromise]);
+
+    if (yearData.success && splitYearGrid) {
+      const yearSubjects = yearData.subjects || [];
+      if (splitYearCountBadge) splitYearCountBadge.textContent = `${yearSubjects.length} Courses`;
+      renderTimetableGrid(yearSubjects, splitYearGrid, 'year');
+    }
+
+    if (teacherData.success && splitTeacherGrid) {
+      const teacherSubjects = teacherData.subjects || [];
+      if (splitTeacherCountBadge) splitTeacherCountBadge.textContent = `${teacherSubjects.length} Courses`;
+      renderTimetableGrid(teacherSubjects, splitTeacherGrid, 'teacher');
+    }
+  } catch (err) {
+    showNotification('danger', `Network error loading split view: ${err.message}`);
   }
 }
 
@@ -447,10 +799,13 @@ async function loadTeacherSchedule(teacherId) {
 }
 
 /**
- * Refreshes the currently active timetable view (Year level or Teacher).
+ * Refreshes the currently active timetable view (Year, Teacher, or Split View) and Unscheduled Drawer.
  */
 function refreshCurrentView() {
-  if (viewMode === 'year') {
+  loadUnscheduledSubjects();
+  if (viewMode === 'split') {
+    loadSplitView();
+  } else if (viewMode === 'year') {
     loadYearSchedule(currentYear);
   } else {
     loadTeacherSchedule(currentTeacherId);
@@ -554,8 +909,9 @@ async function loadYearSchedule(year) {
  *
  * @param {Array<Object>} subjects
  */
-function renderTimetableGrid(subjects) {
-  timetableGrid.innerHTML = '';
+function renderTimetableGrid(subjects, targetGridEl = timetableGrid, cardMode = viewMode) {
+  if (!targetGridEl) return;
+  targetGridEl.innerHTML = '';
 
   // Display Empty State banner when no dataset has been uploaded yet
   if (!datasetState.hasSubjectsLoaded && datasetState.totalSubjects === 0 && (!subjects || subjects.length === 0)) {
@@ -573,7 +929,7 @@ function renderTimetableGrid(subjects) {
         <a href="/api/templates/subjects" download="subjects_template.csv" class="template-download-link">⬇ Download Subjects CSV Template</a>
       </div>
     `;
-    timetableGrid.appendChild(emptyBanner);
+    targetGridEl.appendChild(emptyBanner);
     return;
   }
 
@@ -663,7 +1019,7 @@ function renderTimetableGrid(subjects) {
 
         // Append cards for all courses starting in this slot
         startingCourses.forEach((course) => {
-          const card = createCourseCard(course);
+          const card = createCourseCard(course, cardMode);
           td.appendChild(card);
         });
 
@@ -692,7 +1048,7 @@ function renderTimetableGrid(subjects) {
   }
 
   table.appendChild(tbody);
-  timetableGrid.appendChild(table);
+  targetGridEl.appendChild(table);
 }
 
 /**
@@ -704,15 +1060,16 @@ function renderTimetableGrid(subjects) {
  * - Blocks dragstart events so locked yellow blocks cannot be dragged
  *
  * @param {Object} course
+ * @param {'year'|'teacher'} [cardMode=viewMode]
  * @returns {HTMLElement}
  */
-function createCourseCard(course) {
+function createCourseCard(course, cardMode = viewMode) {
   const card = document.createElement('div');
   const isLocked = Boolean(course.isLocked);
   const isCompulsory = course.courseType === 'Compulsory' || isLocked;
 
   card.className = `course-card ${isCompulsory ? 'compulsory' : 'department'} ${isLocked ? 'is-locked' : ''}`;
-  card.id = `card-${course.courseId}-${course.section}`;
+  card.id = `card-${cardMode}-${course.courseId}-${course.section}`;
 
   // Prevent dragging locked subjects (yellow cards)
   if (isLocked) {
@@ -732,7 +1089,7 @@ function createCourseCard(course) {
       : course.teacherId;
 
   const secondaryTag =
-    viewMode === 'teacher'
+    cardMode === 'teacher'
       ? `<span class="teacher-info">🎓 Year ${course.yearLevel}</span>`
       : `<span class="teacher-info">👤 ${teachersDisplay}</span>`;
 
@@ -836,11 +1193,12 @@ async function handleDrop(e) {
     const result = await response.json();
 
     if (result.success && result.valid) {
+      const actionVerb = draggedCourseData.fromUnscheduled ? 'Scheduled' : 'Moved';
       showNotification(
         'success',
-        `Moved ${draggedCourseData.courseId} (Sec ${draggedCourseData.section}) to ${DAYS[targetDay]} (${formatTimeSlotRange(targetTime, draggedCourseData.hours)}).`
+        `${actionVerb} ${draggedCourseData.courseId} (Sec ${draggedCourseData.section}) to ${DAYS[targetDay]} (${formatTimeSlotRange(targetTime, draggedCourseData.hours)}).`
       );
-      // Reload updated schedule and auto-save workspace snapshot to localStorage
+      // Reload updated schedule(s) + unscheduled drawer and auto-save workspace snapshot to localStorage
       refreshCurrentView();
       autoSaveWorkspaceToLocalStorage();
     } else {
@@ -850,12 +1208,11 @@ async function handleDrop(e) {
         'danger',
         `⚠️ Move Rejected: ${errorMsg} (Reverting card back to original slot).`
       );
-      // Re-render to ensure visual alignment remains crisp
-      renderTimetableGrid(currentSchedule);
+      refreshCurrentView();
     }
   } catch (err) {
     showNotification('danger', `Server error during move: ${err.message}`);
-    renderTimetableGrid(currentSchedule);
+    refreshCurrentView();
   } finally {
     draggedCourseData = null;
   }
@@ -1204,8 +1561,10 @@ async function handleBarUploadAndLoad() {
     setCsvValidationError(null);
     await fetchDatasetStatus();
     await fetchTeachers();
+    await loadUnscheduledSubjects();
     refreshCurrentView();
     autoSaveWorkspaceToLocalStorage();
+    if (dataImportBar) dataImportBar.classList.add('collapsed');
 
     showNotification(
       'success',

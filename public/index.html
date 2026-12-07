@@ -10,50 +10,58 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Fira+Code:wght@500&display=swap" rel="stylesheet">
 </head>
 <body>
-  <!-- Top Navigation & Header -->
+  <!-- Unified Single-Row Top Header & Compact Data Toolbar -->
   <header class="app-header">
     <div class="header-container">
-      <div class="logo-group">
-        <span class="logo-icon">🏫</span>
-        <div>
+      <div class="header-left">
+        <div class="logo-group">
+          <span class="logo-icon">🏫</span>
           <h1 class="logo-title">SmartSchedule</h1>
-          <p class="logo-subtitle">Hybrid Automated Timetable Generator</p>
+        </div>
+        <div class="header-status-pills" aria-label="Loaded Dataset Status">
+          <span id="teachersLoadedBadge" class="dataset-status-badge is-empty">Teachers: 0</span>
+          <span id="subjectsLoadedBadge" class="dataset-status-badge is-empty">Subjects: 0</span>
         </div>
       </div>
 
       <div class="header-actions">
-        <!-- Search Bar -->
-        <div class="search-box">
-          <input type="text" id="searchInput" placeholder="Search Course ID (e.g. ENE210)..." autocomplete="off" />
-          <button id="searchBtn" class="btn btn-secondary" title="Search via BST">🔍 Search</button>
+        <!-- Collapsible CSV Import Panel Toggle -->
+        <button id="toggleCsvPanelBtn" class="btn btn-sm btn-secondary" type="button" title="Import or Replace teachers.csv & subjects.csv">
+          <span class="btn-icon">📂</span> Import / Replace CSV
+        </button>
+
+        <!-- Grouped Persistence & Export Actions -->
+        <div class="toolbar-btn-group" role="group" aria-label="Workspace and Export Actions">
+          <button id="saveWorkspaceBtn" class="btn btn-sm btn-secondary" type="button" title="Download workspace.json & Auto-Save to Browser">
+            💾 Save JSON
+          </button>
+          <button id="loadWorkspaceBtn" class="btn btn-sm btn-secondary" type="button" title="Load workspace.json & Rebuild Schedule">
+            📂 Load JSON
+          </button>
+          <input type="file" id="workspaceFileInput" accept=".json,application/json" class="hidden" />
+          <button id="restoreLocalWorkspaceBtn" class="btn btn-sm btn-secondary hidden" type="button" title="Restore Auto-Saved Workspace from localStorage">
+            ♻️ Restore
+          </button>
+          <button id="exportCsvBtn" class="btn btn-sm btn-secondary" type="button" title="Download Current Timetable CSV (Year or Teacher)">
+            📥 Export CSV
+          </button>
+          <button id="printPdfBtn" class="btn btn-sm btn-secondary" type="button" title="Print or Save Timetable as Landscape A4 PDF">
+            🖨️ Print PDF
+          </button>
         </div>
 
-        <!-- Persistence & Export Actions -->
-        <button id="exportCsvBtn" class="btn btn-secondary" title="Download Current Timetable CSV (Year or Teacher)">
-          <span class="btn-icon">📥</span> Export CSV
-        </button>
-        <button id="printPdfBtn" class="btn btn-secondary" title="Print or Save Timetable as Landscape A4 PDF">
-          <span class="btn-icon">🖨️</span> Print / Save PDF
-        </button>
-        <button id="saveWorkspaceBtn" class="btn btn-secondary" title="Download workspace.json & Auto-Save to Browser">
-          <span class="btn-icon">💾</span> Save Workspace
-        </button>
-        <button id="loadWorkspaceBtn" class="btn btn-secondary" title="Load workspace.json & Rebuild Schedule">
-          <span class="btn-icon">📂</span> Load Workspace
-        </button>
-        <input type="file" id="workspaceFileInput" accept=".json,application/json" class="hidden" />
-        <button id="restoreLocalWorkspaceBtn" class="btn btn-secondary hidden" title="Restore Auto-Saved Workspace from localStorage">
-          <span class="btn-icon">♻️</span> Restore Auto-Save
-        </button>
+        <!-- Compact BST Search -->
+        <div class="search-box">
+          <input type="text" id="searchInput" placeholder="Search Course ID..." autocomplete="off" />
+          <button id="searchBtn" class="btn btn-sm btn-secondary" type="button" title="Search via BST">🔍</button>
+        </div>
 
-        <!-- Advanced Input & Pre-Assignment Constraints -->
-        <button id="openConstraintsBtn" class="btn btn-secondary" title="Data & Constraints Management">
-          <span class="btn-icon">⚙️</span> Data & Constraints
+        <!-- Pre-Assignment Locks Modal & Auto-Schedule Trigger -->
+        <button id="openConstraintsBtn" class="btn btn-sm btn-secondary" type="button" title="Pre-Assign Course Locks & Teacher Blocks">
+          ⚙️ Locks
         </button>
-
-        <!-- Auto-Schedule Trigger -->
-        <button id="autoScheduleBtn" class="btn btn-primary">
-          <span class="btn-icon">⚡</span> Run Auto-Schedule
+        <button id="autoScheduleBtn" class="btn btn-sm btn-primary" type="button">
+          ⚡ Auto-Schedule
         </button>
       </div>
     </div>
@@ -70,131 +78,247 @@
 
   <!-- Main Container -->
   <main class="main-container">
-    <!-- Prominent Data Import / Upload Bar -->
-    <section id="dataImportBar" class="data-import-bar">
-      <div class="data-import-top">
-        <div class="data-import-title-group">
-          <span class="filter-icon">📂</span>
-          <div>
-            <h3 class="filter-title">CSV Dataset Import &amp; Templates</h3>
-            <p class="filter-subtitle">Upload your own <code>teachers.csv</code> and <code>subjects.csv</code> files (together or sequentially) to generate a collision-free timetable</p>
-          </div>
+    <!-- ================================================================
+         VIEW STATE 1: Empty-State Onboarding Card (shown when totalSubjects === 0)
+         ================================================================ -->
+    <section id="onboardingView" class="onboarding-view">
+      <div class="onboarding-card">
+        <div class="onboarding-header">
+          <div class="onboarding-icon">📅</div>
+          <h2 class="onboarding-title">Welcome to SmartSchedule</h2>
+          <p class="onboarding-subtitle">
+            Upload your <code>teachers.csv</code> and <code>subjects.csv</code> datasets below to generate a collision-free timetable with 2D BigInt Bitmasking, MRV Backtracking, and Drag-and-Drop tuning.
+          </p>
         </div>
 
-        <div class="data-import-meta">
-          <div class="dataset-status-group">
-            <span id="teachersLoadedBadge" class="dataset-status-badge is-empty">Teachers: Not Loaded</span>
-            <span id="subjectsLoadedBadge" class="dataset-status-badge is-empty">Subjects: Not Loaded</span>
-          </div>
-          <div class="template-links-group">
-            <span class="template-links-label">Sample CSV Templates:</span>
-            <a href="/api/templates/teachers" download="teachers_template.csv" class="template-download-link" id="downloadTeachersTemplateLink">⬇ teachers.csv</a>
-            <a href="/api/templates/subjects" download="subjects_template.csv" class="template-download-link" id="downloadSubjectsTemplateLink">⬇ subjects.csv</a>
-          </div>
-        </div>
-      </div>
+        <div class="onboarding-dropzones">
+          <!-- Teachers CSV Dropzone -->
+          <label id="onboardingTeachersDropzone" class="csv-dropzone" for="onboardingTeachersCsvInput">
+            <input type="file" id="onboardingTeachersCsvInput" accept=".csv" class="hidden" />
+            <span class="dropzone-icon">👨‍🏫</span>
+            <span class="dropzone-title">Teachers CSV (<code>teachers.csv</code>)</span>
+            <span class="dropzone-hint">Drop file here or click to browse</span>
+            <span id="onboardingTeachersFileName" class="dropzone-filename">No file selected</span>
+          </label>
 
-      <div class="data-import-controls">
-        <div class="import-file-field">
-          <label for="barTeachersCsvInput">👨‍🏫 Teachers CSV (<code>teachers.csv</code>)</label>
-          <input type="file" id="barTeachersCsvInput" accept=".csv" class="file-input" />
+          <!-- Subjects CSV Dropzone -->
+          <label id="onboardingSubjectsDropzone" class="csv-dropzone" for="onboardingSubjectsCsvInput">
+            <input type="file" id="onboardingSubjectsCsvInput" accept=".csv" class="hidden" />
+            <span class="dropzone-icon">📚</span>
+            <span class="dropzone-title">Subjects CSV (<code>subjects.csv</code>)</span>
+            <span class="dropzone-hint">Drop file here or click to browse</span>
+            <span id="onboardingSubjectsFileName" class="dropzone-filename">No file selected</span>
+          </label>
         </div>
-        <div class="import-file-field">
-          <label for="barSubjectsCsvInput">📚 Subjects CSV (<code>subjects.csv</code>)</label>
-          <input type="file" id="barSubjectsCsvInput" accept=".csv" class="file-input" />
-        </div>
-        <div class="import-action-field">
-          <button id="barUploadLoadBtn" class="btn btn-primary" type="button">
-            <span class="btn-icon">📤</span> Upload &amp; Load Data
+
+        <div id="onboardingValidationError" class="csv-validation-alert hidden" role="alert"></div>
+
+        <div class="onboarding-actions">
+          <button id="onboardingUploadBtn" class="btn btn-primary btn-lg" type="button">
+            <span class="btn-icon">🚀</span> Upload &amp; Open Workspace
           </button>
-        </div>
-      </div>
-
-      <div id="csvValidationErrorBox" class="csv-validation-alert hidden" role="alert"></div>
-    </section>
-
-    <!-- Teacher Scheduling Filter Panel -->
-    <section class="teacher-filter-card">
-      <div class="teacher-filter-header">
-        <div class="filter-header-left">
-          <span class="filter-icon">👨‍🏫</span>
-          <div>
-            <h3 class="filter-title">Teacher Scheduling Filter</h3>
-            <p class="filter-subtitle">Select specific teachers to schedule in this batch (preserving existing assignments), or choose Select All</p>
-          </div>
-        </div>
-        <div class="filter-header-right">
-          <button id="selectAllTeachersBtn" class="btn btn-sm btn-secondary" type="button">Select All</button>
-          <button id="deselectAllTeachersBtn" class="btn btn-sm btn-secondary" type="button">Deselect All</button>
-          <span id="selectedTeachersBadge" class="count-badge">All Teachers</span>
-        </div>
-      </div>
-      <div id="teacherCheckboxesContainer" class="teacher-checkboxes-container">
-        <!-- Dynamically rendered teacher checkboxes -->
-      </div>
-    </section>
-
-    <!-- Controls Bar -->
-    <section class="controls-bar">
-      <!-- Left side: View Mode Toggle & Selectors -->
-      <div class="view-controls-group">
-        <!-- View Mode Switcher -->
-        <div class="view-mode-toggle" role="tablist">
-          <button id="viewModeYearBtn" class="toggle-mode-btn active" type="button">
-            🎓 By Year Level
-          </button>
-          <button id="viewModeTeacherBtn" class="toggle-mode-btn" type="button">
-            👨‍🏫 By Individual Teacher
+          <button id="onboardingLoadWorkspaceBtn" class="btn btn-secondary" type="button">
+            <span class="btn-icon">📂</span> Load Saved Workspace (.json)
           </button>
         </div>
 
-        <!-- Year Level Tabs (Shown in Year Mode) -->
-        <div id="yearTabsContainer" class="tabs-container" role="tablist">
-          <button class="tab-btn" data-year="1" role="tab">Year 1</button>
-          <button class="tab-btn active" data-year="2" role="tab">Year 2</button>
-          <button class="tab-btn" data-year="3" role="tab">Year 3</button>
-          <button class="tab-btn" data-year="4" role="tab">Year 4</button>
-        </div>
-
-        <!-- Teacher Selector (Shown in Teacher Mode) -->
-        <div id="teacherSelectContainer" class="teacher-select-container hidden">
-          <label for="teacherSelectDropdown" class="teacher-select-label">Select Teacher:</label>
-          <select id="teacherSelectDropdown" class="teacher-select-dropdown">
-            <!-- Dynamically populated options -->
-          </select>
-        </div>
-      </div>
-
-      <!-- Quick Legend -->
-      <div class="legend-container">
-        <span class="legend-item"><span class="badge badge-compulsory">🔒 Compulsory</span> Locked Times</span>
-        <span class="legend-item"><span class="badge badge-department">Department</span> Draggable & Auto-Scheduled</span>
-        <span class="legend-tip">💡 Tip: Drag & Drop any course card to test real-time Bitmask collision detection!</span>
-      </div>
-    </section>
-
-    <!-- Search Results Card (Hidden by default) -->
-    <section id="searchResultModal" class="search-result-panel hidden">
-      <div class="search-result-header">
-        <h3 id="searchResultTitle">BST Search Result</h3>
-        <button id="closeSearchBtn" class="close-btn">&times;</button>
-      </div>
-      <div id="searchResultBody" class="search-result-body"></div>
-    </section>
-
-    <!-- Timetable Grid Wrapper -->
-    <section class="timetable-card">
-      <div class="timetable-header-info">
-        <h2 id="currentYearTitle">Year 2 Timetable</h2>
-        <span id="courseCountBadge" class="count-badge">0 Courses</span>
-      </div>
-
-      <div class="timetable-scroll-area">
-        <div class="timetable-grid" id="timetableGrid">
-          <!-- Timetable header & rows dynamically generated by app.js -->
+        <div class="onboarding-templates">
+          <span class="template-links-label">Need starter CSV files?</span>
+          <a href="/api/templates/teachers" download="teachers_template.csv" class="template-download-link">⬇ Download Teachers Template</a>
+          <a href="/api/templates/subjects" download="subjects_template.csv" class="template-download-link">⬇ Download Subjects Template</a>
         </div>
       </div>
     </section>
+
+    <!-- ================================================================
+         VIEW STATE 2: Active Timetable Workspace View (shown when totalSubjects > 0)
+         ================================================================ -->
+    <div id="workspaceView" class="workspace-view hidden">
+      <!-- Collapsible CSV Import / Replace Panel (collapsed by default once loaded) -->
+      <section id="dataImportBar" class="data-import-bar collapsed">
+        <div class="data-import-top">
+          <div class="data-import-title-group">
+            <span class="filter-icon">📂</span>
+            <div>
+              <h3 class="filter-title">Import or Replace CSV Datasets</h3>
+              <p class="filter-subtitle">Upload new <code>teachers.csv</code> and/or <code>subjects.csv</code> files to reload the schedule without restarting</p>
+            </div>
+          </div>
+          <div class="data-import-meta">
+            <div class="template-links-group">
+              <span class="template-links-label">Sample Templates:</span>
+              <a href="/api/templates/teachers" download="teachers_template.csv" class="template-download-link" id="downloadTeachersTemplateLink">⬇ teachers.csv</a>
+              <a href="/api/templates/subjects" download="subjects_template.csv" class="template-download-link" id="downloadSubjectsTemplateLink">⬇ subjects.csv</a>
+            </div>
+            <button id="closeImportBarBtn" class="close-btn" type="button" title="Collapse Upload Panel">&times;</button>
+          </div>
+        </div>
+
+        <div class="data-import-controls">
+          <div class="import-file-field">
+            <label for="barTeachersCsvInput">👨‍🏫 Teachers CSV (<code>teachers.csv</code>)</label>
+            <input type="file" id="barTeachersCsvInput" accept=".csv" class="file-input" />
+          </div>
+          <div class="import-file-field">
+            <label for="barSubjectsCsvInput">📚 Subjects CSV (<code>subjects.csv</code>)</label>
+            <input type="file" id="barSubjectsCsvInput" accept=".csv" class="file-input" />
+          </div>
+          <div class="import-action-field">
+            <button id="barUploadLoadBtn" class="btn btn-primary" type="button">
+              <span class="btn-icon">📤</span> Upload &amp; Load Data
+            </button>
+          </div>
+        </div>
+
+        <div id="csvValidationErrorBox" class="csv-validation-alert hidden" role="alert"></div>
+      </section>
+
+      <!-- Compact Workspace Controls & Collapsible Multi-Select Teacher Filter Bar -->
+      <section class="controls-bar">
+        <div class="view-controls-group">
+          <!-- View Mode Switcher -->
+          <div class="view-mode-toggle" role="tablist">
+            <button id="viewModeYearBtn" class="toggle-mode-btn active" type="button">
+              🎓 By Year
+            </button>
+            <button id="viewModeTeacherBtn" class="toggle-mode-btn" type="button">
+              👨‍🏫 By Teacher
+            </button>
+            <button id="viewModeSplitBtn" class="toggle-mode-btn" type="button" title="Compare Year Level & Individual Teacher side-by-side">
+              🔀 Split View
+            </button>
+          </div>
+
+          <!-- Year Level Tabs (Shown in Year & Split Mode) -->
+          <div id="yearTabsContainer" class="tabs-container" role="tablist">
+            <button class="tab-btn" data-year="1" role="tab">Y1</button>
+            <button class="tab-btn active" data-year="2" role="tab">Y2</button>
+            <button class="tab-btn" data-year="3" role="tab">Y3</button>
+            <button class="tab-btn" data-year="4" role="tab">Y4</button>
+          </div>
+
+          <!-- Teacher Selector (Shown in Teacher & Split Mode) -->
+          <div id="teacherSelectContainer" class="teacher-select-container hidden">
+            <select id="teacherSelectDropdown" class="teacher-select-dropdown" aria-label="Select Teacher">
+              <!-- Dynamically populated options -->
+            </select>
+          </div>
+
+          <!-- Compact Collapsible/Dropdown Multi-Select Teacher Filter -->
+          <div class="teacher-filter-dropdown" id="teacherFilterDropdown">
+            <button id="teacherFilterDropdownBtn" class="btn btn-sm btn-secondary teacher-filter-trigger" type="button" aria-expanded="false">
+              <span>👨‍🏫 Filter:</span>
+              <span id="selectedTeachersBadge" class="filter-count-pill">All Teachers</span>
+              <span class="dropdown-caret">▾</span>
+            </button>
+            <div id="teacherFilterMenu" class="teacher-filter-menu hidden">
+              <div class="teacher-filter-menu-header">
+                <span class="menu-title">Batch Auto-Schedule Teachers</span>
+                <div class="menu-quick-actions">
+                  <button id="selectAllTeachersBtn" class="btn-link" type="button">Select All</button>
+                  <span class="divider-dot">·</span>
+                  <button id="deselectAllTeachersBtn" class="btn-link" type="button">Clear</button>
+                </div>
+              </div>
+              <div id="teacherCheckboxesContainer" class="teacher-checkboxes-container">
+                <!-- Dynamically rendered teacher checkboxes -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right side: Unscheduled Drawer Toggle & Compact Legend -->
+        <div class="legend-container">
+          <button id="toggleUnscheduledBtn" class="btn btn-sm btn-secondary" type="button" title="Toggle Unscheduled Subjects Drawer">
+            📋 Unscheduled (<span id="unscheduledToggleCount">0</span>)
+          </button>
+          <span class="legend-item"><span class="badge badge-compulsory">🔒 Locked</span></span>
+          <span class="legend-item"><span class="badge badge-department">Draggable</span></span>
+        </div>
+      </section>
+
+      <!-- Search Results Card (Hidden by default) -->
+      <section id="searchResultModal" class="search-result-panel hidden">
+        <div class="search-result-header">
+          <h3 id="searchResultTitle">BST Search Result</h3>
+          <button id="closeSearchBtn" class="close-btn">&times;</button>
+        </div>
+        <div id="searchResultBody" class="search-result-body"></div>
+      </section>
+
+      <!-- Workspace Layout: Collapsible Unscheduled Subjects Drawer + Timetable Grid(s) -->
+      <div class="workspace-layout">
+        <!-- Collapsible Unscheduled Subjects Drawer -->
+        <aside id="unscheduledDrawer" class="unscheduled-drawer collapsed" aria-label="Unscheduled Subjects">
+          <div class="drawer-header">
+            <div class="drawer-title-group">
+              <h3>📋 Unscheduled</h3>
+              <span id="unscheduledDrawerBadge" class="count-badge">0</span>
+            </div>
+            <button id="closeUnscheduledDrawerBtn" class="close-btn" title="Collapse Drawer">&times;</button>
+          </div>
+          <p class="drawer-hint">Drag any unscheduled course card directly onto a free timetable slot.</p>
+          <div id="unscheduledList" class="unscheduled-list">
+            <p class="text-muted" style="font-size: 0.8rem;">No unscheduled subjects.</p>
+          </div>
+        </aside>
+
+        <!-- Main Timetable Area -->
+        <div class="workspace-main">
+          <!-- Single View Timetable Grid Wrapper -->
+          <section id="singleTimetableCard" class="timetable-card">
+            <div class="timetable-header-info">
+              <h2 id="currentYearTitle">Year 2 Timetable</h2>
+              <span id="courseCountBadge" class="count-badge">0 Courses</span>
+            </div>
+
+            <div class="timetable-scroll-area">
+              <div class="timetable-grid" id="timetableGrid">
+                <!-- Timetable header & rows dynamically generated by app.js -->
+              </div>
+            </div>
+          </section>
+
+          <!-- Multi-View Split Comparison Container (Hidden by default) -->
+          <section id="splitViewContainer" class="split-view-container hidden">
+            <!-- Left Pane: Year Level Timetable -->
+            <div class="timetable-card split-pane">
+              <div class="timetable-header-info split-pane-header">
+                <div class="split-pane-title-group">
+                  <h2 id="splitYearTitle">Year 2 Timetable</h2>
+                  <span id="splitYearCountBadge" class="count-badge">0 Courses</span>
+                </div>
+                <div class="split-year-tabs" role="tablist">
+                  <button class="split-tab-btn" data-split-year="1" type="button">Y1</button>
+                  <button class="split-tab-btn active" data-split-year="2" type="button">Y2</button>
+                  <button class="split-tab-btn" data-split-year="3" type="button">Y3</button>
+                  <button class="split-tab-btn" data-split-year="4" type="button">Y4</button>
+                </div>
+              </div>
+              <div class="timetable-scroll-area">
+                <div class="timetable-grid" id="splitYearGrid"></div>
+              </div>
+            </div>
+
+            <!-- Right Pane: Individual Teacher Timetable -->
+            <div class="timetable-card split-pane">
+              <div class="timetable-header-info split-pane-header">
+                <div class="split-pane-title-group">
+                  <h2 id="splitTeacherTitle">Teacher Timetable</h2>
+                  <span id="splitTeacherCountBadge" class="count-badge">0 Courses</span>
+                </div>
+                <select id="splitTeacherDropdown" class="teacher-select-dropdown split-teacher-select" aria-label="Select Teacher for Split View">
+                  <!-- Populated dynamically -->
+                </select>
+              </div>
+              <div class="timetable-scroll-area">
+                <div class="timetable-grid" id="splitTeacherGrid"></div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
   </main>
 
   <!-- Data & Constraints Modal -->

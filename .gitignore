@@ -49,3 +49,7 @@ Thumbs.db
 
 # Temporary / Agent artifacts
 .gemini/
+
+# Build outputs & runtime saved schedules
+dist/
+data/saved_schedule.json
