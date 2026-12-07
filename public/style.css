@@ -1165,6 +1165,185 @@ body {
   background-color: var(--card-bg);
 }
 
+/* ==========================================================================
+   Data Import Bar, Status Indicators & Empty State Banner
+   ========================================================================== */
+.data-import-bar {
+  background-color: var(--card-bg);
+  border: 1.5px solid #c7d2fe;
+  border-radius: var(--radius-lg);
+  padding: 1.15rem 1.4rem;
+  margin-bottom: 1.25rem;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.data-import-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+}
+
+.data-import-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.data-import-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+}
+
+.dataset-status-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.dataset-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.3rem 0.7rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border-color);
+}
+
+.dataset-status-badge.is-empty {
+  background-color: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+.dataset-status-badge.is-loaded {
+  background-color: var(--success-bg);
+  color: var(--success-text);
+  border-color: var(--success-border);
+}
+
+.template-links-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+}
+
+.template-links-label {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.template-download-link {
+  color: var(--primary);
+  background-color: var(--primary-light);
+  border: 1px solid #c7d2fe;
+  padding: 0.25rem 0.6rem;
+  border-radius: var(--radius-sm);
+  text-decoration: none;
+  font-weight: 600;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.template-download-link:hover {
+  background-color: #e0e7ff;
+  border-color: var(--primary);
+}
+
+.data-import-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 0.9rem;
+  align-items: end;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-light);
+}
+
+.import-file-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.import-file-field label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.import-action-field {
+  display: flex;
+  align-items: center;
+}
+
+.csv-validation-alert {
+  background-color: var(--danger-bg);
+  color: var(--danger-text);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem 0.9rem;
+  font-size: 0.83rem;
+  font-weight: 500;
+}
+
+.csv-validation-alert.hidden {
+  display: none !important;
+}
+
+.empty-state-banner {
+  padding: 3rem 1.5rem;
+  text-align: center;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border: 2px dashed #cbd5e1;
+  border-radius: var(--radius-md);
+  margin: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.empty-state-icon {
+  font-size: 2.5rem;
+  line-height: 1;
+}
+
+.empty-state-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.empty-state-desc {
+  max-width: 560px;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+.empty-state-actions {
+  display: flex;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 0.35rem;
+}
+
+@media (max-width: 900px) {
+  .data-import-controls {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Responsive adjustments */
 @media (max-width: 768px) {
   .app-header {
@@ -1206,6 +1385,8 @@ body {
 
   /* Hide control panels, navigation headers, modals, banners, and footers */
   .app-header,
+  .data-import-bar,
+  .empty-state-banner,
   .teacher-filter-card,
   .controls-bar,
   .search-result-panel,

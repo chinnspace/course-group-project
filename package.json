@@ -2,12 +2,31 @@
   "name": "timetable-scheduler-js",
   "version": "1.0.0",
   "description": "SmartSchedule : Automated Timetable Scheduler (JavaScript Edition)",
-  "main": "src/index.js",
+  "main": "electron-main.js",
   "type": "module",
   "scripts": {
     "start": "node src/index.js",
     "server": "node src/server.js",
-    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js"
+    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js",
+    "electron:dev": "electron .",
+    "build:exe": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.smartschedule.app",
+    "productName": "SmartSchedule",
+    "files": [
+      "src/**/*",
+      "public/**/*",
+      "electron-main.js",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
   },
   "keywords": [
     "timetable",
@@ -21,6 +40,8 @@
   "author": "",
   "license": "ISC",
   "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "jest": "^29.7.0"
   },
   "dependencies": {

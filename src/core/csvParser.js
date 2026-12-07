@@ -118,37 +118,90 @@ function getColumnValue(row, ...possibleNames) {
 }
 
 /**
- * Parses the Subjects CSV file into a LinkedList of Subject instances.
- * Rule: If Sections > 1 (e.g., 2), clone and create separate Subject nodes
- * (section: 1, section: 2) and append them individually to the LinkedList.
- * If LockDay !== -1, set isLocked = true.
+ * Parses raw Subjects CSV text into a LinkedList of Subject instances.
+ * When `options.strict === true`, validates required headers and field ranges
+ * and throws descriptive Error messages on malformed input.
  *
- * @param {string} [filePath='data/Sample_Subjects_Input_Database.csv']
- * @returns {LinkedList} A LinkedList populated with Subject nodes
+ * @param {string} fileContent
+ * @param {{ strict?: boolean }} [options={}]
+ * @returns {LinkedList}
  */
-export function parseSubjectsCSV(filePath = 'data/Sample_Subjects_Input_Database.csv') {
-  const resolvedPath = resolveFilePath(filePath, 'data/sample_subjects_input_database.csv');
-  const fileContent = fs.readFileSync(resolvedPath, 'utf-8');
+export function parseSubjectsCSVText(fileContent, options = {}) {
+  const strict = Boolean(options.strict);
+  if (typeof fileContent !== 'string' || fileContent.trim().length === 0) {
+    if (strict) {
+      throw new Error('Subjects CSV content is empty.');
+    }
+    return new LinkedList();
+  }
+
+  const trimmed = fileContent.trim();
+  const firstLine = trimmed.split(/\r?\n/)[0].toLowerCase();
+  if (strict) {
+    if (!firstLine.includes('courseid')) {
+      throw new Error('Invalid subjects CSV format: Header must contain "CourseID".');
+    }
+    if (!firstLine.includes('teacherid') || !firstLine.includes('hours')) {
+      throw new Error('Invalid subjects CSV format: Header must contain "CourseID", "TeacherID", and "Hours".');
+    }
+  }
+
   const records = parseCSVText(fileContent);
+  if (strict && records.length === 0) {
+    throw new Error('Invalid subjects CSV: File contains headers only with no subject rows.');
+  }
 
   const subjectList = new LinkedList();
 
-  for (const record of records) {
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i];
+    const rowNum = i + 2; // 1-based line number including header
     const courseId = (getColumnValue(record, 'CourseID', 'courseId', 'course_id') || '').trim();
     const courseName = (getColumnValue(record, 'CourseName', 'courseName', 'course_name') || '').trim();
     const teacherId = (getColumnValue(record, 'TeacherID', 'teacherId', 'teacher_id') || '').trim();
-    const hours = parseInt(getColumnValue(record, 'Hours', 'hours') || '0', 10);
-    const sectionsCount = parseInt(getColumnValue(record, 'Sections', 'sections') || '1', 10);
-    const yearLevel = parseInt(getColumnValue(record, 'YearLevel', 'yearLevel', 'year_level') || '1', 10);
+    const rawHours = getColumnValue(record, 'Hours', 'hours');
+    const hours = parseInt(rawHours !== undefined && rawHours !== '' ? rawHours : '0', 10);
+    const rawSections = getColumnValue(record, 'Sections', 'sections');
+    const sectionsCount = parseInt(rawSections !== undefined && rawSections !== '' ? rawSections : '1', 10);
+    const rawYear = getColumnValue(record, 'YearLevel', 'yearLevel', 'year_level');
+    const yearLevel = parseInt(rawYear !== undefined && rawYear !== '' ? rawYear : '1', 10);
     const courseType = getColumnValue(record, 'CourseType', 'courseType', 'course_type') || 'Department';
-    const lockDay = parseInt(getColumnValue(record, 'LockDay', 'lockDay', 'lock_day') || '-1', 10);
-    const lockStartTime = parseInt(getColumnValue(record, 'LockStartTime', 'lockStartTime', 'lock_start_time') || '-1', 10);
+    const rawLockDay = getColumnValue(record, 'LockDay', 'lockDay', 'lock_day');
+    const lockDay = parseInt(rawLockDay !== undefined && rawLockDay !== '' ? rawLockDay : '-1', 10);
+    const rawLockStart = getColumnValue(record, 'LockStartTime', 'lockStartTime', 'lock_start_time');
+    const lockStartTime = parseInt(rawLockStart !== undefined && rawLockStart !== '' ? rawLockStart : '-1', 10);
     const rawJoint = (getColumnValue(record, 'IsJointSession', 'isJointSession', 'is_joint_session') || '').trim().toLowerCase();
     const isJointSession = rawJoint === 'true' || rawJoint === '1' || rawJoint === 'yes';
     const rawCoTeachers = (getColumnValue(record, 'CoTeachers', 'coTeachers', 'co_teachers') || '').trim();
     const coTeachers = rawCoTeachers
       ? rawCoTeachers.split(';').map((t) => t.trim()).filter(Boolean)
       : [];
+
+    if (strict) {
+      if (!courseId) {
+        throw new Error(`Malformed subjects CSV at row ${rowNum}: Missing CourseID.`);
+      }
+      if (!teacherId) {
+        throw new Error(`Malformed subjects CSV at row ${rowNum} (${courseId}): Missing TeacherID.`);
+      }
+      if (Number.isNaN(hours) || hours < 1 || hours > 16) {
+        throw new Error(`Malformed subjects CSV at row ${rowNum} (${courseId}): Hours must be an integer between 1 and 16.`);
+      }
+      if (Number.isNaN(sectionsCount) || sectionsCount < 1) {
+        throw new Error(`Malformed subjects CSV at row ${rowNum} (${courseId}): Sections must be an integer >= 1.`);
+      }
+      if (Number.isNaN(yearLevel) || yearLevel < 1 || yearLevel > 4) {
+        throw new Error(`Malformed subjects CSV at row ${rowNum} (${courseId}): YearLevel must be between 1 and 4.`);
+      }
+      if (Number.isNaN(lockDay) || lockDay < -1 || lockDay > 4) {
+        throw new Error(`Malformed subjects CSV at row ${rowNum} (${courseId}): LockDay must be -1 or 0..4.`);
+      }
+      if (lockDay !== -1 && (Number.isNaN(lockStartTime) || lockStartTime < 0 || lockStartTime + hours > 16)) {
+        throw new Error(
+          `Malformed subjects CSV at row ${rowNum} (${courseId}): LockStartTime (${rawLockStart}) with duration ${hours}h exceeds daily 16-slot bounds.`
+        );
+      }
+    }
 
     const isLocked = lockDay !== -1;
     const count = Number.isNaN(sectionsCount) || sectionsCount < 1 ? 1 : sectionsCount;
@@ -179,24 +232,72 @@ export function parseSubjectsCSV(filePath = 'data/Sample_Subjects_Input_Database
 }
 
 /**
- * Parses the Teachers CSV file into an array of teacher unavailability constraint objects.
+ * Parses the Subjects CSV file into a LinkedList of Subject instances.
+ * Rule: If Sections > 1 (e.g., 2), clone and create separate Subject nodes
+ * (section: 1, section: 2) and append them individually to the LinkedList.
+ * If LockDay !== -1, set isLocked = true.
  *
- * @param {string} [filePath='data/Sample_Teachers_Input_Database.csv']
- * @returns {Array<Object>} Array of teacher unavailability objects
+ * @param {string} [filePath='data/Sample_Subjects_Input_Database.csv']
+ * @returns {LinkedList} A LinkedList populated with Subject nodes
  */
-export function parseTeachersCSV(filePath = 'data/Sample_Teachers_Input_Database.csv') {
-  const resolvedPath = resolveFilePath(filePath, 'data/sample_teachers_input_database.csv');
+export function parseSubjectsCSV(filePath = 'data/Sample_Subjects_Input_Database.csv') {
+  const resolvedPath = resolveFilePath(filePath, 'data/sample_subjects_input_database.csv');
   const fileContent = fs.readFileSync(resolvedPath, 'utf-8');
-  const records = parseCSVText(fileContent);
+  return parseSubjectsCSVText(fileContent);
+}
 
+/**
+ * Parses raw Teachers CSV text into an array of teacher unavailability constraint objects.
+ * When `options.strict === true`, validates required headers and slot bounds.
+ *
+ * @param {string} fileContent
+ * @param {{ strict?: boolean }} [options={}]
+ * @returns {Array<Object>}
+ */
+export function parseTeachersCSVText(fileContent, options = {}) {
+  const strict = Boolean(options.strict);
+  if (typeof fileContent !== 'string' || fileContent.trim().length === 0) {
+    if (strict) {
+      throw new Error('Teachers CSV content is empty.');
+    }
+    return [];
+  }
+
+  const trimmed = fileContent.trim();
+  const firstLine = trimmed.split(/\r?\n/)[0].toLowerCase();
+  if (strict && !firstLine.includes('teacherid')) {
+    throw new Error('Invalid teachers CSV format: Header must contain "TeacherID".');
+  }
+
+  const records = parseCSVText(fileContent);
   const unavailabilities = [];
 
-  for (const record of records) {
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i];
+    const rowNum = i + 2;
     const teacherId = (getColumnValue(record, 'TeacherID', 'teacherId', 'teacher_id') || '').trim();
     const teacherName = (getColumnValue(record, 'TeacherName', 'teacherName', 'teacher_name') || '').trim();
-    const unavailableDay = parseInt(getColumnValue(record, 'UnavailableDay', 'unavailableDay', 'day') || '0', 10);
-    const unavailableStartTime = parseInt(getColumnValue(record, 'UnavailableStartTime', 'unavailableStartTime', 'startTime') || '0', 10);
-    const unavailableHours = parseInt(getColumnValue(record, 'UnavailableHours', 'unavailableHours', 'hours') || '0', 10);
+    const rawDay = getColumnValue(record, 'UnavailableDay', 'unavailableDay', 'day');
+    const unavailableDay = parseInt(rawDay !== undefined && rawDay !== '' ? rawDay : '0', 10);
+    const rawStart = getColumnValue(record, 'UnavailableStartTime', 'unavailableStartTime', 'startTime');
+    const unavailableStartTime = parseInt(rawStart !== undefined && rawStart !== '' ? rawStart : '0', 10);
+    const rawHours = getColumnValue(record, 'UnavailableHours', 'unavailableHours', 'hours');
+    const unavailableHours = parseInt(rawHours !== undefined && rawHours !== '' ? rawHours : '0', 10);
+
+    if (strict) {
+      if (!teacherId) {
+        throw new Error(`Malformed teachers CSV at row ${rowNum}: Missing TeacherID.`);
+      }
+      if (Number.isNaN(unavailableDay) || unavailableDay < 0 || unavailableDay > 4) {
+        throw new Error(`Malformed teachers CSV at row ${rowNum} (${teacherId}): UnavailableDay must be between 0 and 4.`);
+      }
+      if (Number.isNaN(unavailableStartTime) || unavailableStartTime < 0 || unavailableStartTime > 15) {
+        throw new Error(`Malformed teachers CSV at row ${rowNum} (${teacherId}): UnavailableStartTime must be between 0 and 15.`);
+      }
+      if (Number.isNaN(unavailableHours) || unavailableHours < 0 || unavailableStartTime + unavailableHours > 16) {
+        throw new Error(`Malformed teachers CSV at row ${rowNum} (${teacherId}): UnavailableHours exceeds daily 16-slot bounds.`);
+      }
+    }
 
     unavailabilities.push({
       teacherId,
@@ -214,8 +315,22 @@ export function parseTeachersCSV(filePath = 'data/Sample_Teachers_Input_Database
   return unavailabilities;
 }
 
+/**
+ * Parses the Teachers CSV file into an array of teacher unavailability constraint objects.
+ *
+ * @param {string} [filePath='data/Sample_Teachers_Input_Database.csv']
+ * @returns {Array<Object>} Array of teacher unavailability objects
+ */
+export function parseTeachersCSV(filePath = 'data/Sample_Teachers_Input_Database.csv') {
+  const resolvedPath = resolveFilePath(filePath, 'data/sample_teachers_input_database.csv');
+  const fileContent = fs.readFileSync(resolvedPath, 'utf-8');
+  return parseTeachersCSVText(fileContent);
+}
+
 export default {
   parseCSVText,
+  parseSubjectsCSVText,
   parseSubjectsCSV,
+  parseTeachersCSVText,
   parseTeachersCSV
 };

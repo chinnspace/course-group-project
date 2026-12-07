@@ -6,11 +6,17 @@ import { fileURLToPath } from 'url';
 import { Subject } from './models/Subject.js';
 import { LinkedList } from './models/LinkedList.js';
 import { BST, setActiveBST } from './models/BST.js';
-import { parseSubjectsCSV, parseTeachersCSV } from './core/csvParser.js';
+import {
+  parseSubjectsCSV,
+  parseTeachersCSV,
+  parseSubjectsCSVText,
+  parseTeachersCSVText
+} from './core/csvParser.js';
 import {
   resetTimetables,
   createSlotMask,
   preBlockTeacherUnavailability,
+  preBlockConstraints,
   checkCollision,
   getCollisionDetails,
   teacherTimetable,
@@ -26,6 +32,7 @@ import {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const PUBLIC_DIR = path.resolve(__dirname, '../public');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -35,21 +42,75 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.text({ type: ['text/csv', 'text/plain', 'application/csv'], limit: '10mb' }));
 app.use(express.raw({ type: ['multipart/form-data', 'application/octet-stream'], limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
-app.use(express.static(path.join(__dirname, '../public')));
+app.use(express.static(PUBLIC_DIR));
 
-// Global state tracking active schedule, BST index, active CSV paths and custom constraints
-let activeBST = null;
-let activeSubjectsList = null;
+/**
+ * Resolves the read-only default data directory containing sample CSV databases.
+ * Inside packaged Electron (`extraResources`), reads from `path.join(process.resourcesPath, 'data')`.
+ * Falls back to `<projectRoot>/data` in development and CLI/test environments.
+ *
+ * @returns {string}
+ */
+export function getDefaultDataDir() {
+  if (process.resourcesPath) {
+    const packagedDataDir = path.join(process.resourcesPath, 'data');
+    if (fs.existsSync(packagedDataDir)) {
+      return packagedDataDir;
+    }
+  }
+  return path.resolve(__dirname, '../data');
+}
 
-let currentSubjectsCsvPath = fs.existsSync('data/subjects.csv')
-  ? 'data/subjects.csv'
-  : 'data/sample_subjects_input_database.csv';
-let currentTeachersCsvPath = fs.existsSync('data/teachers.csv')
-  ? 'data/teachers.csv'
-  : 'data/sample_teachers_input_database.csv';
+/**
+ * Resolves the writable data directory for uploaded CSVs and saved workspace/schedule JSON files.
+ * Uses `process.env.USER_DATA_PATH` when running inside Electron so writes go to a writable OS user directory.
+ *
+ * @returns {string}
+ */
+export function getWritableDataDir() {
+  if (process.env.USER_DATA_PATH) {
+    return path.join(process.env.USER_DATA_PATH, 'data');
+  }
+  return path.resolve(__dirname, '../data');
+}
+
+// Global state tracking active schedule, BST index, uploaded datasets, and custom constraints.
+// Starts completely empty (no sample CSVs auto-loaded on startup).
+let activeBST = new BST();
+let activeSubjectsList = new LinkedList();
+let activeTeachersList = [];
+
+let currentSubjectsCsvPath = null;
+let currentTeachersCsvPath = null;
+let rawSubjectsCsvCache = null;
+let rawTeachersCsvCache = null;
+let hasSubjectsLoaded = false;
+let hasTeachersLoaded = false;
 
 let pendingSubjectLocks = [];
 let pendingTeacherBlocks = [];
+
+setActiveBST(activeBST);
+
+/**
+ * Resets the entire server state back to a clean empty initial state
+ * (empty LinkedList, 0n bitmasks, empty BST, no loaded CSVs).
+ */
+export function resetServerState() {
+  resetTimetables();
+  activeSubjectsList = new LinkedList();
+  activeTeachersList = [];
+  activeBST = new BST();
+  setActiveBST(activeBST);
+  currentSubjectsCsvPath = null;
+  currentTeachersCsvPath = null;
+  rawSubjectsCsvCache = null;
+  rawTeachersCsvCache = null;
+  hasSubjectsLoaded = false;
+  hasTeachersLoaded = false;
+  pendingSubjectLocks = [];
+  pendingTeacherBlocks = [];
+}
 
 /**
  * Extracts raw file text content from HTTP request across diverse upload formats
@@ -196,26 +257,37 @@ export function extractUploadedCSVs(req) {
 
 function resolveSubjectPath(customPath) {
   if (customPath && fs.existsSync(customPath)) return customPath;
-  if (fs.existsSync('data/subjects.csv')) return 'data/subjects.csv';
-  return 'data/sample_subjects_input_database.csv';
+  return null;
 }
 
 function resolveTeacherPath(customPath) {
   if (customPath && fs.existsSync(customPath)) return customPath;
-  if (fs.existsSync('data/teachers.csv')) return 'data/teachers.csv';
-  return 'data/sample_teachers_input_database.csv';
+  return null;
+}
+
+function countUniqueTeachers(teachersList, subjectsList) {
+  const ids = new Set();
+  if (Array.isArray(teachersList)) {
+    for (const t of teachersList) {
+      if (t && t.teacherId) ids.add(String(t.teacherId).trim());
+    }
+  }
+  if (subjectsList) {
+    for (const s of subjectsList) {
+      if (s.teacherId) ids.add(String(s.teacherId).trim());
+      if (Array.isArray(s.coTeachers)) {
+        for (const co of s.coTeachers) {
+          if (co) ids.add(String(co).trim());
+        }
+      }
+    }
+  }
+  return ids.size;
 }
 
 /**
- * Executes the complete scheduling pipeline:
- * 1. Resets bitmasks (unless preserving existing schedule from previous batch)
- * 2. Parses teachers CSV and pre-blocks teacher unavailabilities
- * 3. Pre-blocks any custom registered teacher blocks
- * 4. Parses subjects CSV into Singly Linked List
- * 5. Applies custom registered subject locks onto active subjects
- * 6. Pre-assigns locked subjects and sorts remaining by MRV (optionally filtered by teacherIds)
- * 7. Solves with recursive backtracking
- * 8. Indexes all subjects into BST and Secondary Indexes
+ * Executes the complete scheduling pipeline on loaded or explicitly provided datasets.
+ * Does NOT auto-load sample CSVs when no dataset has been uploaded or specified.
  *
  * @param {string|Object} [arg1] - subjectsCsvPath OR options object { subjectsCsvPath, teachersCsvPath, teacherIds, preserveExisting, reset }
  * @param {string} [arg2] - teachersCsvPath
@@ -245,16 +317,52 @@ export function executeAutoSchedule(arg1 = null, arg2 = null, arg3 = {}) {
     }
   }
 
-  const finalTeachersPath = resolveTeacherPath(teachersCsvPath || currentTeachersCsvPath);
-  const finalSubjectsPath = resolveSubjectPath(subjectsCsvPath || currentSubjectsCsvPath);
+  // Load explicit file paths if passed directly by caller/tests
+  if (teachersCsvPath) {
+    const resolvedT = fs.existsSync(teachersCsvPath)
+      ? teachersCsvPath
+      : path.resolve(process.cwd(), teachersCsvPath);
+    rawTeachersCsvCache = fs.readFileSync(resolvedT, 'utf-8');
+    activeTeachersList = parseTeachersCSVText(rawTeachersCsvCache);
+    currentTeachersCsvPath = resolvedT;
+    hasTeachersLoaded = true;
+  }
 
-  // If NOT preserving existing schedule (or reset requested, or activeSubjectsList not initialized)
-  if (!preserveExisting || reset || !activeSubjectsList) {
+  if (subjectsCsvPath) {
+    const resolvedS = fs.existsSync(subjectsCsvPath)
+      ? subjectsCsvPath
+      : path.resolve(process.cwd(), subjectsCsvPath);
+    rawSubjectsCsvCache = fs.readFileSync(resolvedS, 'utf-8');
+    activeSubjectsList = parseSubjectsCSVText(rawSubjectsCsvCache);
+    currentSubjectsCsvPath = resolvedS;
+    hasSubjectsLoaded = true;
+  }
+
+  const finalSubjectsPath = resolveSubjectPath(currentSubjectsCsvPath);
+  const hasAnySubjectsSource =
+    Boolean(rawSubjectsCsvCache) ||
+    Boolean(finalSubjectsPath) ||
+    (activeSubjectsList && activeSubjectsList.size > 0) ||
+    pendingSubjectLocks.length > 0;
+
+  if (!hasAnySubjectsSource) {
+    return false;
+  }
+
+  // If NOT preserving existing schedule (or reset requested)
+  if (!preserveExisting || reset) {
     resetTimetables();
 
-    // 1. Pre-block teacher unavailabilities from CSV
-    const teachers = parseTeachersCSV(finalTeachersPath);
-    preBlockTeacherUnavailability(teachers);
+    // 1. Pre-block teacher unavailabilities from uploaded/cached teachers dataset
+    const finalTeachersPath = resolveTeacherPath(currentTeachersCsvPath);
+    if (rawTeachersCsvCache !== null) {
+      activeTeachersList = parseTeachersCSVText(rawTeachersCsvCache);
+    } else if (finalTeachersPath) {
+      activeTeachersList = parseTeachersCSV(finalTeachersPath);
+    }
+    if (activeTeachersList.length > 0) {
+      preBlockTeacherUnavailability(activeTeachersList);
+    }
 
     // 2. Pre-block custom teacher blocks
     for (const block of pendingTeacherBlocks) {
@@ -262,8 +370,23 @@ export function executeAutoSchedule(arg1 = null, arg2 = null, arg3 = {}) {
       teacherTimetable[block.teacherId] = (teacherTimetable[block.teacherId] || 0n) | mask;
     }
 
-    // 3. Parse subjects CSV into Singly Linked List
-    activeSubjectsList = parseSubjectsCSV(finalSubjectsPath);
+    // 3. Reconstruct fresh subjects LinkedList from uploaded CSV cache/path (or reset unlocked assignments)
+    if (rawSubjectsCsvCache !== null) {
+      activeSubjectsList = parseSubjectsCSVText(rawSubjectsCsvCache);
+      hasSubjectsLoaded = true;
+    } else if (finalSubjectsPath) {
+      activeSubjectsList = parseSubjectsCSV(finalSubjectsPath);
+      hasSubjectsLoaded = true;
+    } else if (activeSubjectsList) {
+      for (const s of activeSubjectsList) {
+        if (!s.isLocked) {
+          s.assignedDay = null;
+          s.assignedTime = null;
+        }
+      }
+    } else {
+      activeSubjectsList = new LinkedList();
+    }
 
     // 4. Apply custom registered subject locks
     for (const lock of pendingSubjectLocks) {
@@ -282,7 +405,6 @@ export function executeAutoSchedule(arg1 = null, arg2 = null, arg3 = {}) {
         }
       }
 
-      // If subject was not in the CSV, add as a new locked Subject
       if (!matched) {
         const newSub = new Subject({
           courseId: lock.courseId,
@@ -301,6 +423,9 @@ export function executeAutoSchedule(arg1 = null, arg2 = null, arg3 = {}) {
         activeSubjectsList.append(newSub);
       }
     }
+
+    // Validate hard-locked constraints (throws on Pre-assignment conflict)
+    preBlockConstraints(activeSubjectsList);
   }
 
   // 5. Pre-assign locked subjects and sort remaining by MRV (filtered by teacherIds if provided)
@@ -324,13 +449,6 @@ export function executeAutoSchedule(arg1 = null, arg2 = null, arg3 = {}) {
   return true;
 }
 
-// Initial auto-schedule on startup
-try {
-  executeAutoSchedule();
-} catch (err) {
-  console.warn('Initial auto-schedule deferred:', err.message);
-}
-
 /**
  * POST /api/schedule/auto
  * Accepts JSON body { teacherIds?: string[], reset?: boolean, preserveExisting?: boolean }.
@@ -339,6 +457,19 @@ try {
  */
 app.post('/api/schedule/auto', (req, res) => {
   try {
+    const isDataLoaded =
+      hasSubjectsLoaded ||
+      Boolean(rawSubjectsCsvCache) ||
+      Boolean(resolveSubjectPath(currentSubjectsCsvPath)) ||
+      (activeSubjectsList && activeSubjectsList.size > 0);
+
+    if (!isDataLoaded) {
+      return res.status(400).json({
+        success: false,
+        error: 'Please upload teachers and subjects CSV files first.'
+      });
+    }
+
     const { teacherIds = [], reset = false, preserveExisting } = req.body || {};
 
     const shouldPreserve = reset
@@ -409,10 +540,6 @@ app.get('/api/schedule/year/:year', (req, res) => {
       });
     }
 
-    if (!activeBST) {
-      executeAutoSchedule();
-    }
-
     const subjects = activeBST ? activeBST.getScheduleByYear(year) : [];
 
     return res.json({
@@ -456,10 +583,6 @@ app.get('/api/schedule/teacher/:teacherId', (req, res) => {
       });
     }
 
-    if (!activeBST) {
-      executeAutoSchedule();
-    }
-
     const subjects = activeBST ? activeBST.getScheduleByTeacher(teacherId) : [];
 
     return res.json({
@@ -495,14 +618,8 @@ app.get('/api/schedule/teacher/:teacherId', (req, res) => {
  */
 app.get('/api/teachers', (req, res) => {
   try {
-    const finalTeachersPath = resolveTeacherPath(currentTeachersCsvPath);
-    let teachersList = [];
-    if (fs.existsSync(finalTeachersPath)) {
-      teachersList = parseTeachersCSV(finalTeachersPath);
-    }
-
     const teacherMap = new Map();
-    for (const t of teachersList) {
+    for (const t of activeTeachersList) {
       if (!teacherMap.has(t.teacherId)) {
         teacherMap.set(t.teacherId, {
           id: t.teacherId,
@@ -530,14 +647,6 @@ app.get('/api/teachers', (req, res) => {
     if (activeSubjectsList) {
       for (const s of activeSubjectsList) {
         addTeacherFromSubject(s);
-      }
-    } else {
-      const finalSubjectsPath = resolveSubjectPath(currentSubjectsCsvPath);
-      if (fs.existsSync(finalSubjectsPath)) {
-        const subs = parseSubjectsCSV(finalSubjectsPath);
-        for (const s of subs) {
-          addTeacherFromSubject(s);
-        }
       }
     }
 
@@ -570,10 +679,6 @@ app.post('/api/schedule/move', (req, res) => {
         success: false,
         error: 'Missing required parameters: courseId, newDay, and newStartTime are required.'
       });
-    }
-
-    if (!activeBST) {
-      executeAutoSchedule();
     }
 
     const node = activeBST ? activeBST.search(courseId) : null;
@@ -646,10 +751,6 @@ app.get('/api/search/:courseId', (req, res) => {
   try {
     const { courseId } = req.params;
 
-    if (!activeBST) {
-      executeAutoSchedule();
-    }
-
     const node = activeBST ? activeBST.search(courseId) : null;
 
     if (!node) {
@@ -701,10 +802,6 @@ app.get('/api/export/csv/teacher/:teacherId', (req, res) => {
       });
     }
 
-    if (!activeBST) {
-      executeAutoSchedule();
-    }
-
     const subjects = activeBST ? activeBST.getScheduleByTeacher(teacherId) : [];
     const csvContent = exportScheduleToCSV('all', subjects);
     const safeTeacher = String(teacherId).replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -729,11 +826,7 @@ app.get('/api/export/csv/:year', (req, res) => {
   try {
     const { year } = req.params;
 
-    if (!activeBST) {
-      executeAutoSchedule();
-    }
-
-    const csvContent = exportScheduleToCSV(year, activeBST);
+    const csvContent = exportScheduleToCSV(year, activeBST || new BST());
     const filename = year === 'all' ? 'timetable_all_years.csv' : `timetable_year_${year}.csv`;
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -751,10 +844,6 @@ app.get('/api/export/csv/:year', (req, res) => {
  * Builds a serializable full workspace snapshot (subjects, locks, bitmasks, teacherUnavailabilities).
  */
 function buildWorkspaceSnapshot() {
-  if (!activeBST || !activeSubjectsList) {
-    executeAutoSchedule();
-  }
-
   const subjects = activeSubjectsList
     ? activeSubjectsList.toArray().map((s) => ({
         courseId: s.courseId,
@@ -783,11 +872,6 @@ function buildWorkspaceSnapshot() {
     typeof mask === 'bigint' ? mask.toString() : String(mask)
   );
 
-  const finalTeachersPath = resolveTeacherPath(currentTeachersCsvPath);
-  const teacherUnavailabilities = fs.existsSync(finalTeachersPath)
-    ? parseTeachersCSV(finalTeachersPath)
-    : [];
-
   return {
     version: '2.0',
     exportedAt: new Date().toISOString(),
@@ -797,14 +881,14 @@ function buildWorkspaceSnapshot() {
       subjectLocks: pendingSubjectLocks.map((l) => ({ ...l })),
       teacherBlocks: pendingTeacherBlocks.map((b) => ({ ...b }))
     },
-    teacherUnavailabilities,
+    teacherUnavailabilities: activeTeachersList.map((t) => ({ ...t })),
     bitmasks: {
       teacherTimetable: serializedTeacherTimetable,
       yearTimetable: serializedYearTimetable
     },
     sources: {
-      subjectsCsvPath: currentSubjectsCsvPath,
-      teachersCsvPath: currentTeachersCsvPath
+      subjectsCsvPath: resolveSubjectPath(currentSubjectsCsvPath),
+      teachersCsvPath: resolveTeacherPath(currentTeachersCsvPath)
     }
   };
 }
@@ -933,6 +1017,13 @@ app.post('/api/workspace/load', (req, res) => {
     }
 
     activeSubjectsList = nextSubjectsList;
+    activeTeachersList = Array.isArray(rawBody.teacherUnavailabilities)
+      ? rawBody.teacherUnavailabilities.map((t) => ({ ...t }))
+      : [];
+    rawSubjectsCsvCache = null;
+    rawTeachersCsvCache = null;
+    hasSubjectsLoaded = activeSubjectsList.size > 0;
+    hasTeachersLoaded = activeTeachersList.length > 0 || hasSubjectsLoaded;
     activeBST = nextBST;
     setActiveBST(activeBST);
 
@@ -971,13 +1062,8 @@ app.post('/api/workspace/load', (req, res) => {
  */
 app.post('/api/schedule/save', (req, res) => {
   try {
-    const filePath = req.body?.filePath || 'data/saved_schedule.json';
-
-    if (!activeBST || !activeSubjectsList) {
-      executeAutoSchedule();
-    }
-
-    const result = saveScheduleState(filePath, activeSubjectsList);
+    const filePath = req.body?.filePath || path.join(getWritableDataDir(), 'saved_schedule.json');
+    const result = saveScheduleState(filePath, activeSubjectsList || new LinkedList());
 
     return res.json({
       success: true,
@@ -995,15 +1081,17 @@ app.post('/api/schedule/save', (req, res) => {
 
 /**
  * POST /api/schedule/load
- * Reads data/saved_schedule.json, deserializes BigInt bitmasks, and rebuilds the BST index.
+ * Reads saved_schedule.json from writable data dir (or explicit filePath), deserializes BigInt bitmasks, and rebuilds the BST index.
  */
 app.post('/api/schedule/load', (req, res) => {
   try {
-    const filePath = req.body?.filePath || 'data/saved_schedule.json';
+    const filePath = req.body?.filePath || path.join(getWritableDataDir(), 'saved_schedule.json');
     const result = loadScheduleState(filePath);
 
     activeBST = result.bst;
     activeSubjectsList = result.subjectsList;
+    rawSubjectsCsvCache = null;
+    hasSubjectsLoaded = activeSubjectsList.size > 0;
     setActiveBST(activeBST);
 
     return res.json({
@@ -1020,79 +1108,210 @@ app.post('/api/schedule/load', (req, res) => {
 });
 
 /**
+ * GET /api/templates/:type
+ * Serves clean downloadable CSV template strings (teachers or subjects) with headers
+ * and 2 valid, non-conflicting sample rows so users can download sample formats directly from the UI.
+ */
+app.get('/api/templates/:type', (req, res) => {
+  const rawType = String(req.params.type || '').trim().toLowerCase().replace(/\.csv$/, '');
+
+  if (rawType === 'teachers' || rawType === 'teacher') {
+    const template = [
+      'TeacherID,TeacherName,UnavailableDay,UnavailableStartTime,UnavailableHours',
+      'T_Smith,Dr. Smith,0,0,4',
+      'T_Lee,Prof. Lee,2,8,2'
+    ].join('\r\n');
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="teachers_template.csv"');
+    return res.send(template);
+  }
+
+  if (rawType === 'subjects' || rawType === 'subject') {
+    const template = [
+      'CourseID,CourseName,TeacherID,Hours,Sections,YearLevel,CourseType,LockDay,LockStartTime,IsJointSession,CoTeachers',
+      'MTH101,Calculus I,T_Smith,3,1,1,Compulsory,0,4,false,',
+      'CS201,Data Structures,T_Lee,3,2,2,Department,-1,-1,false,T_Smith'
+    ].join('\r\n');
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="subjects_template.csv"');
+    return res.send(template);
+  }
+
+  return res.status(400).json({
+    success: false,
+    error: 'Invalid template type. Supported template types are "teachers" and "subjects".'
+  });
+});
+
+/**
  * POST /api/upload
- * Unified CSV upload endpoint accepting subjects.csv and/or teachers.csv via
- * multipart/form-data, JSON ({ subjectsCsv, teachersCsv }), or raw text/csv.
- * Validates headers, writes to data/, and dynamically reloads scheduler state without server restart.
+ * Unified CSV upload endpoint accepting teachers.csv and/or subjects.csv (together or sequentially)
+ * via multipart/form-data, JSON ({ subjectsCsv, teachersCsv }), or raw text/csv.
+ * Validates strictly with csvParser and preBlockConstraints, resets old bitmasks/BST,
+ * loads the new dataset into memory (and caches to USER_DATA_PATH), and returns 400 on validation errors.
  */
 app.post('/api/upload', (req, res) => {
+  // Snapshot current state so failed validations leave the server intact without crashing
+  const prevState = {
+    activeBST,
+    activeSubjectsList,
+    activeTeachersList: [...activeTeachersList],
+    currentSubjectsCsvPath,
+    currentTeachersCsvPath,
+    rawSubjectsCsvCache,
+    rawTeachersCsvCache,
+    hasSubjectsLoaded,
+    hasTeachersLoaded,
+    pendingSubjectLocks: [...pendingSubjectLocks],
+    pendingTeacherBlocks: [...pendingTeacherBlocks],
+    teacherBitmasks: { ...teacherTimetable },
+    yearBitmasks: [...yearTimetable]
+  };
+
+  const restorePrevState = () => {
+    resetTimetables();
+    for (const [k, v] of Object.entries(prevState.teacherBitmasks)) {
+      teacherTimetable[k] = v;
+    }
+    for (let i = 0; i < prevState.yearBitmasks.length && i < yearTimetable.length; i++) {
+      yearTimetable[i] = prevState.yearBitmasks[i];
+    }
+    activeBST = prevState.activeBST;
+    activeSubjectsList = prevState.activeSubjectsList;
+    activeTeachersList = prevState.activeTeachersList;
+    currentSubjectsCsvPath = prevState.currentSubjectsCsvPath;
+    currentTeachersCsvPath = prevState.currentTeachersCsvPath;
+    rawSubjectsCsvCache = prevState.rawSubjectsCsvCache;
+    rawTeachersCsvCache = prevState.rawTeachersCsvCache;
+    hasSubjectsLoaded = prevState.hasSubjectsLoaded;
+    hasTeachersLoaded = prevState.hasTeachersLoaded;
+    pendingSubjectLocks = prevState.pendingSubjectLocks;
+    pendingTeacherBlocks = prevState.pendingTeacherBlocks;
+    setActiveBST(activeBST);
+  };
+
   try {
     const { subjectsCsv, teachersCsv } = extractUploadedCSVs(req);
 
     if (!subjectsCsv && !teachersCsv) {
       return res.status(400).json({
         success: false,
-        error: 'No valid CSV content provided. Upload subjects.csv and/or teachers.csv with CourseID / TeacherID headers.'
+        error: 'No valid CSV content provided. Upload teachers.csv and/or subjects.csv with valid headers.'
       });
     }
 
-    const dataDir = path.join(__dirname, '../data');
-    if (!fs.existsSync(dataDir)) {
-      fs.mkdirSync(dataDir, { recursive: true });
-    }
+    // 1. Parse and strictly validate uploaded CSV text(s)
+    const candidateTeachersRaw = teachersCsv ? teachersCsv.trim() : rawTeachersCsvCache;
+    const candidateSubjectsRaw = subjectsCsv ? subjectsCsv.trim() : rawSubjectsCsvCache;
 
+    const candidateTeachers = teachersCsv
+      ? parseTeachersCSVText(candidateTeachersRaw, { strict: true })
+      : [...activeTeachersList];
+
+    const candidateSubjects = subjectsCsv
+      ? parseSubjectsCSVText(candidateSubjectsRaw, { strict: true })
+      : candidateSubjectsRaw
+        ? parseSubjectsCSVText(candidateSubjectsRaw, { strict: true })
+        : new LinkedList();
+
+    // 2. Reset bitmasks and validate constraints with preBlockConstraints (throws on Pre-assignment conflict)
+    resetTimetables();
+    preBlockConstraints(candidateSubjects, candidateTeachers);
+
+    // 3. Commit validated dataset to memory & optionally cache to writable USER_DATA_PATH
+    const dataDir = getWritableDataDir();
     let subjectsRecordsCount = null;
     let teachersRecordsCount = null;
 
-    if (subjectsCsv) {
-      const trimmedSubjects = subjectsCsv.trim();
-      const firstLine = trimmedSubjects.split(/\r?\n/)[0];
-      if (!firstLine.toLowerCase().includes('courseid')) {
-        return res.status(400).json({
-          success: false,
-          error: 'Invalid subjects CSV format: Header must contain "CourseID".'
-        });
-      }
-      fs.writeFileSync(path.join(dataDir, 'subjects.csv'), trimmedSubjects, 'utf-8');
-      currentSubjectsCsvPath = 'data/subjects.csv';
-      pendingSubjectLocks = [];
-      subjectsRecordsCount = Math.max(0, trimmedSubjects.split(/\r?\n/).filter((l) => l.trim().length > 0).length - 1);
-    }
-
     if (teachersCsv) {
-      const trimmedTeachers = teachersCsv.trim();
-      const firstLine = trimmedTeachers.split(/\r?\n/)[0];
-      if (!firstLine.toLowerCase().includes('teacherid')) {
-        return res.status(400).json({
-          success: false,
-          error: 'Invalid teachers CSV format: Header must contain "TeacherID".'
-        });
-      }
-      fs.writeFileSync(path.join(dataDir, 'teachers.csv'), trimmedTeachers, 'utf-8');
-      currentTeachersCsvPath = 'data/teachers.csv';
+      rawTeachersCsvCache = candidateTeachersRaw;
+      activeTeachersList = candidateTeachers;
+      hasTeachersLoaded = true;
       pendingTeacherBlocks = [];
-      teachersRecordsCount = Math.max(0, trimmedTeachers.split(/\r?\n/).filter((l) => l.trim().length > 0).length - 1);
+      teachersRecordsCount = candidateTeachers.length;
+
+      try {
+        if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+        const targetTeachersPath = path.join(dataDir, 'teachers.csv');
+        fs.writeFileSync(targetTeachersPath, candidateTeachersRaw, 'utf-8');
+        currentTeachersCsvPath = targetTeachersPath;
+      } catch {
+        // Ignore optional disk cache error in read-only environments
+      }
     }
 
-    // Dynamically reload scheduler state, bitmasks, and BST indexes without server restart
-    const solved = executeAutoSchedule({ reset: true });
-    if (!solved) {
-      return res.status(409).json({
-        success: false,
-        error: 'CSVs saved, but no collision-free schedule could be generated from the uploaded constraints.'
-      });
+    if (subjectsCsv) {
+      rawSubjectsCsvCache = candidateSubjectsRaw;
+      activeSubjectsList = candidateSubjects;
+      hasSubjectsLoaded = true;
+      pendingSubjectLocks = [];
+      subjectsRecordsCount = Math.max(
+        0,
+        candidateSubjectsRaw.split(/\r?\n/).filter((l) => l.trim().length > 0).length - 1
+      );
+
+      try {
+        if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+        const targetSubjectsPath = path.join(dataDir, 'subjects.csv');
+        fs.writeFileSync(targetSubjectsPath, candidateSubjectsRaw, 'utf-8');
+        currentSubjectsCsvPath = targetSubjectsPath;
+      } catch {
+        // Ignore optional disk cache error in read-only environments
+      }
+    } else {
+      activeSubjectsList = candidateSubjects;
+    }
+
+    // 4. Rebuild schedule & BST if subjects are loaded, otherwise reset BST to empty
+    if (activeSubjectsList && activeSubjectsList.size > 0) {
+      const remaining = prepareSubjects(activeSubjectsList);
+      if (remaining.length > 0) {
+        const solved = solveSchedule(remaining);
+        if (!solved) {
+          restorePrevState();
+          return res.status(400).json({
+            success: false,
+            error: 'Validation failed: No collision-free timetable schedule exists for the uploaded constraints.'
+          });
+        }
+      }
+      activeBST = new BST();
+      for (const sub of activeSubjectsList) {
+        activeBST.insert(sub);
+      }
+      setActiveBST(activeBST);
+    } else {
+      activeBST = new BST();
+      setActiveBST(activeBST);
+    }
+
+    const uniqueTeachersCount = countUniqueTeachers(activeTeachersList, activeSubjectsList);
+    let scheduledCount = 0;
+    if (activeSubjectsList) {
+      for (const s of activeSubjectsList) {
+        if (s.assignedDay !== null && s.assignedDay !== undefined && s.assignedDay !== -1) {
+          scheduledCount++;
+        }
+      }
     }
 
     return res.json({
       success: true,
-      message: 'CSV dataset(s) uploaded and scheduler state reloaded successfully.',
+      message: 'CSV dataset(s) validated and loaded into memory successfully.',
       uploadedSubjects: Boolean(subjectsCsv),
       uploadedTeachers: Boolean(teachersCsv),
-      subjectsRecordsCount,
-      teachersRecordsCount,
-      totalSubjects: activeSubjectsList ? activeSubjectsList.size : 0
+      hasSubjectsLoaded,
+      hasTeachersLoaded,
+      subjectsRecordsCount: subjectsRecordsCount ?? (hasSubjectsLoaded ? activeSubjectsList.size : 0),
+      teachersRecordsCount: teachersRecordsCount ?? activeTeachersList.length,
+      uniqueTeachersCount,
+      totalSubjects: activeSubjectsList ? activeSubjectsList.size : 0,
+      scheduledCount
     });
   } catch (error) {
+    restorePrevState();
     return res.status(400).json({
       success: false,
       error: error.message
@@ -1102,7 +1321,7 @@ app.post('/api/upload', (req, res) => {
 
 /**
  * POST /api/upload/subjects
- * Receives new subjects CSV content, validates it, and writes it to data/subjects.csv.
+ * Receives new subjects CSV content, validates it, caches to writable data dir, and stores in memory.
  */
 app.post('/api/upload/subjects', (req, res) => {
   try {
@@ -1115,15 +1334,9 @@ app.post('/api/upload/subjects', (req, res) => {
     }
 
     const trimmed = csvContent.trim();
-    const firstLine = trimmed.split(/\r?\n/)[0];
-    if (!firstLine.toLowerCase().includes('courseid')) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid subjects CSV format: Header must contain "CourseID".'
-      });
-    }
+    parseSubjectsCSVText(trimmed, { strict: true });
 
-    const dataDir = path.join(__dirname, '../data');
+    const dataDir = getWritableDataDir();
     if (!fs.existsSync(dataDir)) {
       fs.mkdirSync(dataDir, { recursive: true });
     }
@@ -1131,7 +1344,9 @@ app.post('/api/upload/subjects', (req, res) => {
     const targetPath = path.join(dataDir, 'subjects.csv');
     fs.writeFileSync(targetPath, trimmed, 'utf-8');
 
-    currentSubjectsCsvPath = 'data/subjects.csv';
+    currentSubjectsCsvPath = targetPath;
+    rawSubjectsCsvCache = trimmed;
+    hasSubjectsLoaded = true;
 
     const lineCount = trimmed.split(/\r?\n/).filter((l) => l.trim().length > 0).length - 1;
 
@@ -1139,11 +1354,11 @@ app.post('/api/upload/subjects', (req, res) => {
       success: true,
       message: 'Subjects CSV uploaded and saved successfully.',
       filename: 'subjects.csv',
-      path: 'data/subjects.csv',
+      path: process.env.USER_DATA_PATH ? targetPath : 'data/subjects.csv',
       recordsCount: Math.max(0, lineCount)
     });
   } catch (error) {
-    return res.status(500).json({
+    return res.status(400).json({
       success: false,
       error: error.message
     });
@@ -1152,7 +1367,7 @@ app.post('/api/upload/subjects', (req, res) => {
 
 /**
  * POST /api/upload/teachers
- * Receives new teachers CSV content, validates it, and writes it to data/teachers.csv.
+ * Receives new teachers CSV content, validates it, caches to writable data dir, and stores in memory.
  */
 app.post('/api/upload/teachers', (req, res) => {
   try {
@@ -1165,15 +1380,9 @@ app.post('/api/upload/teachers', (req, res) => {
     }
 
     const trimmed = csvContent.trim();
-    const firstLine = trimmed.split(/\r?\n/)[0];
-    if (!firstLine.toLowerCase().includes('teacherid')) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid teachers CSV format: Header must contain "TeacherID".'
-      });
-    }
+    const parsedTeachers = parseTeachersCSVText(trimmed, { strict: true });
 
-    const dataDir = path.join(__dirname, '../data');
+    const dataDir = getWritableDataDir();
     if (!fs.existsSync(dataDir)) {
       fs.mkdirSync(dataDir, { recursive: true });
     }
@@ -1181,7 +1390,10 @@ app.post('/api/upload/teachers', (req, res) => {
     const targetPath = path.join(dataDir, 'teachers.csv');
     fs.writeFileSync(targetPath, trimmed, 'utf-8');
 
-    currentTeachersCsvPath = 'data/teachers.csv';
+    currentTeachersCsvPath = targetPath;
+    rawTeachersCsvCache = trimmed;
+    activeTeachersList = parsedTeachers;
+    hasTeachersLoaded = true;
 
     const lineCount = trimmed.split(/\r?\n/).filter((l) => l.trim().length > 0).length - 1;
 
@@ -1189,11 +1401,11 @@ app.post('/api/upload/teachers', (req, res) => {
       success: true,
       message: 'Teachers CSV uploaded and saved successfully.',
       filename: 'teachers.csv',
-      path: 'data/teachers.csv',
+      path: process.env.USER_DATA_PATH ? targetPath : 'data/teachers.csv',
       recordsCount: Math.max(0, lineCount)
     });
   } catch (error) {
-    return res.status(500).json({
+    return res.status(400).json({
       success: false,
       error: error.message
     });
@@ -1202,16 +1414,22 @@ app.post('/api/upload/teachers', (req, res) => {
 
 /**
  * GET /api/upload/status
- * Returns current status of CSV input databases.
+ * Returns current status of in-memory and cached CSV datasets.
  */
 app.get('/api/upload/status', (req, res) => {
-  const hasCustomSubjects = fs.existsSync(path.join(__dirname, '../data/subjects.csv'));
-  const hasCustomTeachers = fs.existsSync(path.join(__dirname, '../data/teachers.csv'));
+  const writableDir = getWritableDataDir();
+  const hasCustomSubjects = hasSubjectsLoaded || fs.existsSync(path.join(writableDir, 'subjects.csv'));
+  const hasCustomTeachers = hasTeachersLoaded || fs.existsSync(path.join(writableDir, 'teachers.csv'));
 
   return res.json({
     success: true,
-    currentSubjectsCsvPath,
-    currentTeachersCsvPath,
+    hasSubjectsLoaded,
+    hasTeachersLoaded,
+    totalSubjects: activeSubjectsList ? activeSubjectsList.size : 0,
+    teachersRecordsCount: activeTeachersList.length,
+    uniqueTeachersCount: countUniqueTeachers(activeTeachersList, activeSubjectsList),
+    currentSubjectsCsvPath: resolveSubjectPath(currentSubjectsCsvPath),
+    currentTeachersCsvPath: resolveTeacherPath(currentTeachersCsvPath),
     hasCustomSubjects,
     hasCustomTeachers,
     totalSubjectLocks: pendingSubjectLocks.length,
@@ -1475,12 +1693,36 @@ app.post('/api/preassign/clear', (req, res) => {
   });
 });
 
+/**
+ * Starts the Express HTTP server on the given port (supports port 0 for dynamic OS port allocation).
+ * Starts with an empty scheduler state (does NOT auto-load sample CSV files).
+ *
+ * @param {number|string} [port=0]
+ * @returns {Promise<{ server: import('http').Server, port: number }>}
+ */
+export async function startServer(port = 0) {
+  const parsedPort = Number(port);
+  const listenPort = Number.isNaN(parsedPort) ? 0 : parsedPort;
+
+  return new Promise((resolve, reject) => {
+    const server = app.listen(listenPort, () => {
+      const addr = server.address();
+      const actualPort = typeof addr === 'object' && addr ? addr.port : listenPort;
+      resolve({ server, port: actualPort });
+    });
+
+    server.on('error', (err) => {
+      reject(err);
+    });
+  });
+}
+
 // Start listening if run directly from node
 if (process.argv[1] && import.meta.url === url.pathToFileURL(process.argv[1]).href) {
-  app.listen(PORT, () => {
+  startServer(PORT).then(({ port }) => {
     console.log(`\n============================================================`);
-    console.log(`🌐 SmartSchedule Web Server running at: http://localhost:${PORT}`);
-    console.log(`📅 Frontend UI: http://localhost:${PORT}/index.html`);
+    console.log(`🌐 SmartSchedule Web Server running at: http://localhost:${port}`);
+    console.log(`📅 Frontend UI: http://localhost:${port}/index.html`);
     console.log(`============================================================\n`);
   });
 }

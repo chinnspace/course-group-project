@@ -1,171 +1,205 @@
-# 🏫 SmartSchedule : Hybrid Automated Timetable Generator
+# SmartSchedule — Automated Timetable Scheduler
 
-**SmartSchedule** คือระบบจัดตารางสอนและตารางเรียนอัตโนมัติ (Automated Timetable Scheduler) พัฒนาด้วย **Node.js (ES Modules)** ที่ผสมผสานการทำงานระหว่าง **ระบบจัดอัตโนมัติ (Automate)** และ **ระบบจัดการด้วยมือ (Manual/Hybrid Drag & Drop)** โดยออกแบบโครงสร้างข้อมูล (Data Structures) และอัลกอริทึม (Algorithms) ให้มีประสิทธิภาพสูงสุดในระดับ $O(1)$ และ $O(\log N)$
-
----
-
-## ✨ Features (คุณสมบัติเด่น)
-
-- **🚀 High-Speed Collision Detection ($O(1)$):** ตรวจสอบการทับซ้อนของตารางเรียนอาจารย์, ห้องเรียน, และชั้นปีพร้อมกันในระดับ $O(1)$ ด้วยเทคนิค **64-bit Bitmasking (`BigInt`)**
-- **🧠 MRV Heuristics:** จัดเรียงความสำคัญของวิชาอัตโนมัติด้วยหลักการ Minimum Remaining Values / Fail-First ดันวิชาที่จัดยาก (ชั่วโมงยาว/ห้องแล็บเฉพาะ) ขึ้นมาจัดก่อน
-- **⚙️ Hybrid Scheduling:**
-  - **Pre-Assignment:** ล็อคเวลาและห้องเรียนสำหรับวิชาบังคับล่วงหน้า
-  - **Auto-Fill:** ระบบ Backtracking จัดตารางส่วนที่เหลืออัตโนมัติโดยหลบหลีกเวลาที่ถูกล็อคและเวลาไม่ว่างของอาจารย์
-  - **Post-Tuning (Drag & Drop):** ผู้ใช้สามารถลากสลับวิชาบนหน้าเว็บได้แบบ Real-time พร้อมระบบแจ้งเตือนและ Rollback อัตโนมัติหากเกิดการชน (Teacher/Room/Year Collision)
-- **🔍 O(log N) Fast BST Search:** ค้นหารายวิชาและดึงข้อมูลทุกเซกชันได้อย่างรวดเร็วด้วย **Binary Search Tree**
-- **⚡ O(1) Dual Secondary Indexing:** ดึงตารางเรียนเฉพาะชั้นปี (ปี 1–4) ผ่าน `scheduleByYear` และดึงตารางสอนเฉพาะรายอาจารย์ผ่าน `scheduleByTeacher` ในเวลา $O(1)$ ทันที
-- **🌐 Interactive Web UI & View Mode Toggle:** แสดงตารางเรียนจันทร์–ศุกร์ สลับมุมมองได้ทั้งแบบรายชั้นปี (ปี 1–4) หรือรายอาจารย์ผู้สอน พร้อมแผงคัดกรองอาจารย์ (Teacher Filter Panel) และรองรับการลากวาง (HTML5 Drag & Drop) ตรวจจับการชนแบบ Real-time
-- **💾 State Persistence & CSV Export:** บันทึกและโหลดสถานะตารางสอนด้วย `BigInt` serialization (`data/saved_schedule.json`) พร้อมส่งออกตารางเรียนเป็นไฟล์ CSV รายปีหรือรวมทุกชั้นปี
-- **🎛️ Advanced Input & Pre-Assignment Controls:** อัปโหลดไฟล์ CSV รายวิชา/อาจารย์ (`subjects.csv` / `teachers.csv`) จากหน้าเว็บโดยตรง พร้อมแผงตั้งค่าล็อควิชาบังคับและบล็อคเวลาอาจารย์ล่วงหน้าเข้าสู่ Bitmask ก่อนกด Auto-Schedule
+**SmartSchedule** is a hybrid automated and manual timetable scheduling application built with **Node.js (ES Modules)**, **Express**, and **Electron**. It combines $O(1)$ 2D `BigInt` bitmask collision detection, Minimum Remaining Values (MRV) heuristics, soft-constraint-aware recursive backtracking, and Binary Search Tree (BST) + secondary index lookups, packaged as both a local web app and a standalone Windows desktop installer (`.exe`).
 
 ---
 
-## 🏗️ System Architecture & Workflow
+## 1. Project Overview & Key Features
 
-ระบบทำงานผ่าน 7 ขั้นตอนหลัก โดยเลือกใช้โครงสร้างข้อมูลที่เหมาะสมที่สุด (Right Tool for the Right Job) ในแต่ละช่วงเวลา:
+- **2D `BigInt` Bitmasking Engine ($O(1)$ Collision Detection):** Tracks weekly occupancy across **Teacher** (`teacherTimetable`) and **Year Level** (`yearTimetable`) dimensions only—no room constraints or room scheduling. Arbitrary-precision `BigInt` bitmasks (`1n << BigInt(day * SLOTS_PER_DAY + slot)`) represent 5 days × 16 slots/day (80 bits/week) without 32-bit integer overflow.
+- **Recursive Backtracking with MRV & Soft-Constraint Scoring:**
+  - Sorts unlocked courses using `compareMRV` (longer hours first, fewest remaining valid slots first) via QuickSort (`src/core/scheduler.js`).
+  - Scores candidate `(day, startTime)` placements via `scoreCandidateSlot` to protect lunch breaks (`12:00–13:00` / `12:30–13:30`), limit consecutive hours without a break (`> 4` consecutive slots), and distribute courses evenly across Monday–Friday.
+- **Pre-Assignment Conflict Validation & Joint Sessions:** `preBlockConstraints` (`src/core/bitmaskHelper.js`) validates hard-locked compulsory subjects and teacher unavailabilities before backtracking, throwing descriptive `Pre-assignment conflict` errors on overlaps while allowing `isJointSession: true` sections of the same `courseId` and co-teachers (`coTeachers`) to share a locked slot.
+- **Binary Search Tree (BST) & $O(1)$ Secondary Indexes:** `src/models/BST.js` indexes scheduled subjects by `courseId` for $O(\log N)$ course lookups and maintains `scheduleByYear[yearLevel]` and `scheduleByTeacher[teacherId]` for $O(1)$ timetable retrieval.
+- **Empty-State Startup, Dynamic CSV Upload & Template Downloads:** The server (`src/server.js`) starts with an empty state (no bundled or auto-loaded sample CSV databases). Users upload their own `teachers.csv` and `subjects.csv` via the UI Data Import Bar (`POST /api/upload`) or download starter formats from `GET /api/templates/:type`.
+- **Drag-and-Drop Post-Tuning & Export/Persistence:** Interactive HTML5 drag-and-drop (`POST /api/schedule/move` + `validateMove`) validates moves in real time with automatic rollback on collision (and blocks locked compulsory cards). Supports CSV export (by Year or Teacher), Landscape A4 Print/PDF (`@media print`), and full Workspace save/load (`workspace.json` + browser `localStorage`).
+- **Standalone Windows Desktop App (`.exe`):** Packaged via **Electron** (`electron-main.js`) and **electron-builder** (NSIS installer), binding Express on a dynamic OS port (`startServer(0)`) and storing user data in `app.getPath('userData')` (`USER_DATA_PATH`).
+
+---
+
+## 2. Tech Stack & System Architecture
+
+- **Runtime & Language:** Node.js (ES Modules, `"type": "module"`)
+- **Desktop Shell & Packaging:** Electron + `electron-builder` (NSIS Windows target)
+- **Web Server & REST API:** Express (`^5.3.0`)
+- **Frontend:** Vanilla HTML5, CSS3 (Grid/Flexbox + `@media print`), JavaScript (HTML5 Drag-and-Drop, Fetch API, `localStorage`)
+- **Data Structures & Algorithms:** `BigInt` 2D Bitmasks, Singly `LinkedList`, `BST` + Secondary Indexes, QuickSort with MRV Heuristics, Soft-Constraint Scoring, Recursive Backtracking
+- **Testing:** Jest (`^29.7.0` with `--experimental-vm-modules`)
+
+### Architecture Diagram
 
 ```mermaid
-flowchart TD
-    A["1. นำเข้าข้อมูล CSV (Subjects & Teachers)"] -->|"สร้าง Node ต่อท้าย O(1)"| B["Singly Linked List"]
-    B -->|"วิชาบังคับ isLocked = true"| C["2. Pre-Assignment & Teacher Blocks"]
-    C -->|"เซ็ตบิต 64-bit BigInt"| D["Bitmask Timetables (Teacher/Room/Year)"]
-    B -->|"วิชาที่เหลือ isLocked = false"| E["3. ย้ายลง Array & MRV QuickSort"]
-    E -->|"เรียงลำดับ Fail-first"| F["4. Recursive Backtracking Solver"]
-    D <-->|"Bitwise AND เช็คการชน O(1)"| F
-    F -->|"ได้ตารางสมบูรณ์"| G["5. สร้างดัชนี BST & Secondary Indexes"]
-    G -->|"ค้นหารายวิชา O(log N)"| H["BST.search(courseId)"]
-    G -->|"ดึงตารางรายชั้นปี O(1)"| I["scheduleByYear[yearLevel]"]
-    G -->|"ดึงตารางรายอาจารย์ O(1)"| I2["scheduleByTeacher[teacherId]"]
-    G -->|"Express REST API"| J["6. Web Server (src/server.js)"]
-    J <-->|"HTML5 Drag & Drop + Post-Tuning"| K["7. Interactive Web UI (public/)"]
+flowchart TB
+    Electron["electron-main.js<br/>(Electron Main Process & BrowserWindow)"]
+    UI["public/ UI<br/>(index.html, style.css, app.js)"]
+    Server["src/server.js<br/>(Express REST API & startServer)"]
+    Core["src/core/<br/>(csvParser, bitmaskHelper, scheduler, exportHelper)"]
+    Models["src/models/<br/>(Subject, LinkedList, BST)"]
+    UserData["USER_DATA_PATH/data/<br/>(Cached CSVs & saved_schedule.json)"]
+
+    Electron -->|"Sets USER_DATA_PATH & calls startServer(0)"| Server
+    Electron -->|"Loads http://127.0.0.1:port"| UI
+    UI <-->|"REST API (Upload, Auto-Schedule, Move, Export, Workspace)"| Server
+    Server -->|"Parses, Pre-blocks, Solves, Exports"| Core
+    Server -->|"Builds & Queries"| Models
+    Core -->|"Instantiates & Updates"| Models
+    Server <-->|"Reads/Writes User Data"| UserData
 ```
 
-| ขั้นตอน | โครงสร้างข้อมูล / อัลกอริทึม | ความซับซ้อน (Time Complexity) | หน้าที่ |
-| :--- | :--- | :--- | :--- |
-| **Phase 1: Import** | Singly Linked List | $O(1)$ Insertion | แตก Section และรองรับข้อมูลขนาดใหญ่โดยไม่ต้องจองหน่วยความจำล่วงหน้า |
-| **Phase 2: Bitmask** | 64-bit Bitmask (`BigInt`) | $O(1)$ Collision Check | ตรวจสอบการชนของอาจารย์, ห้องเรียน, และชั้นปีพร้อมกัน |
-| **Phase 3: Sort & Filter** | QuickSort + MRV Heuristics + Teacher Filter | $O(N \log N)$ | กรองวิชาตามอาจารย์/วิชาที่จัดแล้ว และจัดเรียงวิชายากขึ้นมาทำก่อน |
-| **Phase 4: Solve** | Recursive Backtracking | $O(S^N)$ (Pruned) | ลองวางเวลา หากชนจะ Backtrack ย้อนกลับและล้างบิต |
-| **Phase 5: Tuning** | Drag-and-Drop Validation | $O(1)$ | ตรวจสอบความถูกต้องของการย้าย/สลับคาบเรียน พร้อม Rollback |
-| **Phase 6: Index** | Binary Search Tree + 2 Secondary Indexes | ค้นหา $O(\log N)$, ดึงชั้นปี/อาจารย์ $O(1)$ | สร้างดัชนีสืบค้นรหัสวิชา และดึงข้อมูลตารางแยกตามชั้นปีและรายอาจารย์ |
-| **Phase 7: Web UI** | Express.js + HTML5 Drag & Drop | Real-time | ให้บริการ REST API และหน้าเว็บอินเตอร์แอคทีฟ |
-| **Phase 8: Persistence & Export** | JSON BigInt Serialization + CSV Exporter | $O(N)$ Serialization | บันทึก/กู้คืนสถานะตารางสอน (`BigInt` Safe) และ Export CSV |
-| **Phase 9: Input & Pre-Assign** | CSV Uploader + Pre-Assignment Constraints | $O(1)$ Constraint Check | อัปโหลดฐานข้อมูล CSV ใหม่ และล็อควิชา/อาจารย์ก่อนรันจัดตาราง |
-
----
-
-## 📂 โครงสร้างโฟลเดอร์โปรเจกต์ (Project Structure)
+### Repository Structure
 
 ```text
-timetable-scheduler-js/
-├── package.json                          # กำหนดค่าโปรเจกต์ (Type: module, scripts: start, server, test)
-├── README.md                             # ภาพรวมโปรเจกต์และคำแนะนำเบื้องต้น
-├── USAGE_GUIDE.md                        # คู่มือการใช้งานฉบับสมบูรณ์ (ภาษาไทย)
-├── GITHUB_SETUP.md                       # คำแนะนำการอัปโหลดโค้ดขึ้น GitHub
-├── push_to_github.bat                    # สคริปต์อัตโนมัติสำหรับอัปโหลดขึ้น GitHub (Windows Batch)
-├── push_to_github.ps1                    # สคริปต์อัตโนมัติสำหรับอัปโหลดขึ้น GitHub (PowerShell)
-├── ai_implementation_blueprint_js.md     # แผนแม่บทการพัฒนา Phase 1 ถึง Phase 10
-├── data/
-│   ├── sample_subjects_input_database.csv  # ฐานข้อมูลรายวิชา, ชั้นปี, เซกชัน, และการล็อคเวลา
-│   └── sample_teachers_input_database.csv  # ฐานข้อมูลเงื่อนไขเวลาที่อาจารย์ไม่ว่าง
-├── public/                               # ไฟล์ส่วนหน้าเว็บ (Frontend UI)
-│   ├── index.html                        # หน้าต่างตารางเรียน, แถบสลับชั้นปี, ช่องค้นหา BST, โมดัล Constraints
-│   ├── style.css                         # รูปแบบหน้าเว็บ Responsive & Modern Grid & Modal UI
-│   └── app.js                            # ตรรกะ Frontend: Drag & Drop, API Fetching, File Upload & Locks
+group-project/
+├── package.json                  # Scripts, dependencies, and electron-builder config
+├── electron-main.js              # Electron main process (starts Express on dynamic port 0)
+├── public/
+│   ├── index.html                # Data Import Bar, Teacher Filter, Grid, Constraints Modal
+│   ├── style.css                 # Responsive layout, cards, modal, and Landscape A4 @media print
+│   └── app.js                    # Drag-and-drop, CSV upload, template links, workspace save/load
 ├── src/
-│   ├── index.js                          # Core Entry Point / API Export และ CLI Runner
-│   ├── server.js                         # Express.js REST API Web Server (Upload & Pre-assign endpoints)
+│   ├── index.js                  # Standalone CLI pipeline entry point & module exports
+│   ├── server.js                 # Express server, empty-state init, REST endpoints, startServer()
 │   ├── models/
-│   │   ├── Subject.js                    # คลาสโมเดล Subject (พร้อมเมธอด .clone())
-│   │   ├── LinkedList.js                 # Singly Linked List และ Node สำหรับการแตก Section
-│   │   └── BST.js                        # Binary Search Tree (O(log n)) และ Secondary Index (O(1))
+│   │   ├── Subject.js            # Subject model (2D fields, isJointSession, coTeachers, clone)
+│   │   ├── LinkedList.js         # Singly Linked List for imported course sections
+│   │   └── BST.js                # BST by courseId + scheduleByYear & scheduleByTeacher indexes
 │   └── core/
-│       ├── bitmaskHelper.js              # ตรรกะบิตมาสก์ BigInt (อาจารย์, ห้อง, ชั้นปี)
-│       ├── scheduler.js                  # MRV Sorting, Backtracking Solver, และ validateMove
-│       ├── csvParser.js                  # Parser อ่านและแปลงไฟล์ CSV รองรับการแตก Section
-│       └── exportHelper.js               # CSV Exporter และ State Persistence (BigInt Safe)
-└── tests/                                # ชุดทดสอบ Jest (73 Unit Tests ผ่าน 100%)
-    ├── models.test.js                    # ทดสอบ Subject, LinkedList, CSV Parser
-    ├── bitmask.test.js                   # ทดสอบ Bitmask, Collision, Pre-blocking
-    ├── scheduler.test.js                 # ทดสอบ MRV, Backtracking Solver, validateMove
-    ├── bst.test.js                       # ทดสอบ BST Invariant, Search O(log n), Output
-    ├── server.test.js                    # ทดสอบ Express REST API Endpoints
-    ├── export.test.js                    # ทดสอบ CSV Export และ BigInt Save/Load State
-    └── preassign.test.js                 # ทดสอบ Upload CSV, Pre-assign Locks & Conflict Detection
+│       ├── bitmaskHelper.js      # 2D BigInt bitmasks (teacherTimetable, yearTimetable), preBlockConstraints
+│       ├── scheduler.js          # MRV QuickSort, scoreCandidateSlot, solveSchedule, validateMove
+│       ├── csvParser.js          # Strict & standard CSV parsers (parseSubjectsCSVText, parseTeachersCSVText)
+│       └── exportHelper.js       # CSV exporter and JSON BigInt state persistence
+├── data/                         # Local sample CSV files for CLI / manual testing (not bundled in .exe)
+└── tests/                        # Jest unit & integration test suites (7 suites, 100 tests)
 ```
 
 ---
 
-## 💻 Tech Stack
-- **Language & Runtime:** JavaScript / Node.js (ES Modules, Node v18+)
-- **Web Framework:** Express.js
-- **Data Structures:** Singly Linked List, 64-bit Bitmask (`BigInt`), Dynamic Array, Binary Search Tree (BST), Secondary Index Array
-- **Core Algorithms:** Recursive Backtracking (DFS), QuickSort ($O(N \log N)$), Minimum Remaining Values (MRV) Heuristics, In-order Traversal
-- **Testing Framework:** Jest (`--experimental-vm-modules`)
+## 3. Installation & Running Modes
 
----
+### Prerequisites
+- **Node.js** v18+ (tested with Node.js ESM)
+- **npm**
 
-## 🚀 Getting Started (การติดตั้งและใช้งาน)
-
-### 1. ติดตั้ง Dependencies
+### Install Dependencies
 ```bash
 npm install
 ```
 
-### 2. เปิดใช้งานหน้าเว็บ Interactive Web UI (แนะนำ)
+### 1. Development Web Mode
+Starts the Express server (defaults to `PORT=3000` unless `PORT` is set) with an empty initial state:
 ```bash
-npm run server
+node src/server.js
 ```
-เปิดเบราว์เซอร์ไปที่: **`http://localhost:3000`**
-- สามารถสลับแท็บดูตารางเรียนของชั้นปีที่ 1, 2, 3, 4 ได้ทันที
-- ทดลองลากและวางการ์ดรายวิชา (Drag & Drop) เพื่อทดสอบระบบตรวจจับเวลาชนแบบ Real-time
-- ทดลองพิมพ์ค้นหารหัสวิชาในช่อง Search เพื่อทดสอบ $O(\log N)$ BST Search
+Open `http://localhost:3000` in your browser, then upload `teachers.csv` and `subjects.csv` from the top **CSV Dataset Import & Templates** bar.
 
-### 3. รันระบบจัดตารางสอนผ่าน Console (CLI Pipeline)
+### 2. CLI Pipeline Mode
+Runs the standalone console pipeline (`src/index.js`) against `data/sample_teachers_input_database.csv` and `data/sample_subjects_input_database.csv` and prints timetables by Year Level and Teacher:
 ```bash
 npm start
 ```
-หรือรันผ่าน Node.js:
+
+### 3. Electron Desktop Dev Mode
+Launches the Express backend on an OS-assigned dynamic port (`startServer(0)`) inside an Electron `BrowserWindow` (`1280×800`):
 ```bash
-node src/index.js
+npm run electron:dev
 ```
 
-### 4. รัน Unit Tests ทั้งหมด (ครอบคลุม 75 การทดสอบ)
+### 4. Building Windows Installer (`.exe`)
+Builds the NSIS Windows installer without bundling hardcoded `data/` sample CSVs:
+```bash
+npm run build:exe
+```
+Output installer location:
+```text
+dist/SmartSchedule Setup 1.0.0.exe
+```
+
+### 5. Running Unit Tests
+Runs all 7 Jest test suites (`models`, `bitmask`, `scheduler`, `bst`, `export`, `preassign`, `server`):
 ```bash
 npm test
 ```
 
 ---
 
-## 🧪 ผลลัพธ์การรัน Unit Tests
+## 4. User Guide & CSV Data Format
 
-```text
-PASS tests/server.test.js
-PASS tests/export.test.js
-PASS tests/preassign.test.js
-PASS tests/bst.test.js
-PASS tests/models.test.js
-PASS tests/scheduler.test.js
-PASS tests/bitmask.test.js
+### Empty-State Upload Workflow
+1. On startup, SmartSchedule initializes with an **empty schedule** (`0` teachers, `0` subjects, `0n` bitmasks, empty BST). Querying `GET /api/schedule/year/:year` or `GET /api/schedule/teacher/:teacherId` returns `[]`, and `POST /api/schedule/auto` returns `400` (`"Please upload teachers and subjects CSV files first."`) until datasets are uploaded.
+2. In the UI **CSV Dataset Import & Templates** bar (or empty-state banner):
+   - Optionally click **Download Sample CSV Templates** (`GET /api/templates/teachers` or `GET /api/templates/subjects`) to obtain valid starter files.
+   - Select your `teachers.csv` and `subjects.csv` files and click **Upload & Load Data** (uploads to `POST /api/upload` together or sequentially).
+   - The server strictly validates headers, field ranges, and locked pre-assignment conflicts (`preBlockConstraints`), returning descriptive `400` errors on invalid files without crashing.
+   - Once loaded, status badges update (e.g., `Teachers: Loaded (N)` / `Subjects: Loaded (M)`), and the timetable grid renders automatically.
+3. From the toolbar, you can:
+   - Filter teachers and click **Run Auto-Schedule** (`POST /api/schedule/auto`).
+   - Switch between **By Year Level (1–4)** and **By Individual Teacher**, or search courses via BST (`GET /api/search/:courseId`).
+   - Drag and drop unlocked (blue) course cards to move slots; locked compulsory (yellow) cards cannot be moved.
+   - Export **CSV** (current Year or Teacher view), **Print / Save PDF** (Landscape A4), or **Save / Load Workspace** (`workspace.json` + browser `localStorage`).
 
-Test Suites: 7 passed, 7 total
-Tests:       83 passed, 83 total
-Snapshots:   0 total
-Time:        1.74 s
-Ran all test suites.
+### Time Slot Mapping (30-Minute Backend Bitmask Grid)
+- **Days (`0–4`):** `0` = Monday, `1` = Tuesday, `2` = Wednesday, `3` = Thursday, `4` = Friday.
+- **Slots (`0–15`):** Each day has **16 consecutive 30-minute slots** starting at `08:00`:
+
+| Slot Index | Start Time | Slot Index | Start Time |
+| :---: | :---: | :---: | :---: |
+| `0` | `08:00` | `8` | `12:00` |
+| `1` | `08:30` | `9` | `12:30` |
+| `2` | `09:00` | `10` | `13:00` |
+| `3` | `09:30` | `11` | `13:30` |
+| `4` | `10:00` | `12` | `14:00` |
+| `5` | `10:30` | `13` | `14:30` |
+| `6` | `11:00` | `14` | `15:00` |
+| `7` | `11:30` | `15` | `15:30` |
+
+### `teachers.csv` Format
+
+Required header:
+```csv
+TeacherID,TeacherName,UnavailableDay,UnavailableStartTime,UnavailableHours
 ```
 
----
+| Column | Type | Valid Values / Notes |
+| :--- | :--- | :--- |
+| `TeacherID` | `string` | Required, trimmed identifier (e.g. `T_Smith`) |
+| `TeacherName` | `string` | Display name of the instructor (e.g. `Dr. Smith`) |
+| `UnavailableDay` | `integer` | Day index `0` (Mon) to `4` (Fri) |
+| `UnavailableStartTime` | `integer` | Starting slot index `0` to `15` |
+| `UnavailableHours` | `integer` | Duration in slots (`>= 0`, `UnavailableStartTime + UnavailableHours <= 16`) |
 
-## 📖 เอกสารอ่านเพิ่มเติม
-- **[USAGE_GUIDE.md](file:///d:/University/university-coursework/year-2/term-1/ENE230/group-project/USAGE_GUIDE.md)**: คู่มือการใช้งานอย่างละเอียด สเปกไฟล์ CSV, คู่มือ REST API, และตัวอย่างโค้ด
-- **[GITHUB_SETUP.md](file:///d:/University/university-coursework/year-2/term-1/ENE230/group-project/GITHUB_SETUP.md)**: ขั้นตอนการอัปโหลดโค้ดขึ้น GitHub Repository
-- **[ai_implementation_blueprint_js.md](file:///d:/University/university-coursework/year-2/term-1/ENE230/group-project/ai_implementation_blueprint_js.md)**: แผนแม่บทการพัฒนาโครงงาน
+Example:
+```csv
+TeacherID,TeacherName,UnavailableDay,UnavailableStartTime,UnavailableHours
+T_Smith,Dr. Smith,0,0,4
+T_Lee,Prof. Lee,2,8,2
+```
 
----
+### `subjects.csv` Format
 
-## 👥 ข้อมูลโครงงาน
-- **วิชา:** ENE230 Data Structures and Algorithms
-- **ภาควิชา:** วิศวกรรมอิเล็กทรอนิกส์และโทรคมนาคม (ENE)
-- **คณะ:** วิศวกรรมศาสตร์
-- **สถาบัน:** มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าธนบุรี (KMUTT)
+Required header:
+```csv
+CourseID,CourseName,TeacherID,Hours,Sections,YearLevel,CourseType,LockDay,LockStartTime
+```
+Optional columns supported at the end: `IsJointSession,CoTeachers`.
+
+| Column | Type | Valid Values / Notes |
+| :--- | :--- | :--- |
+| `CourseID` | `string` | Required course code (e.g. `MTH101`) |
+| `CourseName` | `string` | Course title (e.g. `Calculus I`) |
+| `TeacherID` | `string` | Required primary instructor ID (must match `teachers.csv` if unavailable blocks exist) |
+| `Hours` | `integer` | Duration in slots, `1` to `16` (e.g. `3` = 1 hr 30 min on 30-min grid) |
+| `Sections` | `integer` | Number of sections (`>= 1`); each section is instantiated as an independent `Subject` node |
+| `YearLevel` | `integer` | Student cohort year `1` to `4` |
+| `CourseType` | `string` | `Compulsory` or `Department` |
+| `LockDay` | `integer` | `-1` for auto-scheduled, or `0–4` to hard-lock day (`isLocked = true`) |
+| `LockStartTime` | `integer` | `-1` for auto-scheduled, or `0–15` (`LockStartTime + Hours <= 16` when locked) |
+| `IsJointSession` *(optional)* | `boolean` | `true` / `false` (default `false`); allows multiple sections of the same `CourseID` to share a locked slot |
+| `CoTeachers` *(optional)* | `string` | Semicolon-separated additional teacher IDs (e.g. `T_A;T_B`, default `[]`) |
+
+Example:
+```csv
+CourseID,CourseName,TeacherID,Hours,Sections,YearLevel,CourseType,LockDay,LockStartTime,IsJointSession,CoTeachers
+MTH101,Calculus I,T_Smith,3,1,1,Compulsory,0,4,false,
+CS201,Data Structures,T_Lee,3,2,2,Department,-1,-1,false,T_Smith
+```

@@ -1,136 +1,138 @@
 # AI Implementation Blueprint: Automated Timetable Scheduler (JavaScript Edition)
 
-**Tech Stack:** Node.js (ES Modules), JavaScript (Vanilla), Jest (for Unit Testing)
-**Core Concepts:** Linked List, Array, Binary Search Tree (BST), Backtracking Algorithm, Bitmasking (using `BigInt`)
+**Tech Stack:** Node.js (ES Modules), Express, Electron, Jest (Unit & API Testing)  
+**Core Concepts:** Singly Linked List, 2D `BigInt` Bitmasking (Teacher & Year Level), QuickSort + MRV Heuristics, Soft-Constraint Scoring, Recursive Backtracking, Binary Search Tree (BST) + Secondary Indexes, Desktop Packaging (`electron-builder`)
+
+---
 
 ## 📂 Project Structure
 ```text
-timetable-scheduler-js/
-├── package.json              # Node.js config (Type: module, Test: jest)
-├── data/
-│   ├── Sample_Subjects_Input_Database         # Subjects, Student Year, Sections, Compulsory Locks
-│   └── Sample_Teachers_Input_Database.csv     # Teacher Unavailability Constraints
+group-project/
+├── package.json                  # ES Module config, scripts (start, server, test, electron:dev, build:exe) & electron-builder config
+├── electron-main.js              # Electron main process (sets USER_DATA_PATH, calls startServer(0), opens BrowserWindow)
+├── README.md                     # Project overview, architecture, install/run modes, CSV format
+├── docs/
+│   ├── ARCHITECTURE.md           # Deep dive into models, 2D BigInt bitmasks, MRV, soft constraints, backtracking
+│   ├── API_DOCS.md               # Complete REST API specification for src/server.js
+│   └── USER_GUIDE.md             # End-user desktop manual (CSV workflow, drag-and-drop, troubleshooting)
+├── public/
+│   ├── index.html                # Data Import Bar, Teacher Filter, Timetable Grid, Constraints Modal
+│   ├── style.css                 # Responsive styling, locked/unlocked cards, Landscape A4 @media print
+│   └── app.js                    # Empty-state UX, CSV upload, templates, Drag & Drop, workspace persistence
 ├── src/
-│   ├── models/               # Data Structures (Subject, LinkedList, BST)
-│   ├── core/                 # Algorithms (bitmaskHelper, scheduler, csvParser)
-│   └── index.js              # Entry Point / API
-└── tests/                    # Unit Tests (Jest)
+│   ├── index.js                  # CLI pipeline entry point & public library exports
+│   ├── server.js                 # Express REST API server, empty startup state, strict CSV validation, startServer()
+│   ├── models/                   # Data Structures (Subject, LinkedList, BST)
+│   └── core/                     # Core Engine (bitmaskHelper, scheduler, csvParser, exportHelper)
+├── data/                         # Local sample CSVs for CLI testing (NOT bundled into Electron .exe)
+└── tests/                        # Jest Test Suites (7 suites)
     ├── models.test.js
     ├── bitmask.test.js
     ├── scheduler.test.js
-    └── bst.test.js
+    ├── bst.test.js
+    ├── export.test.js
+    ├── preassign.test.js
+    └── server.test.js
 ```
 
-## 🚀 Prompts for AI Development
-*(Copy and paste these phases one by one to the AI to generate the code systematically)*
+---
+
+## 🚀 Implemented Phases & Specifications
 
 ### 🟦 Phase 1: Data Models, LinkedList, and CSV Parser
-**Prompt to AI:**
-"Please implement Phase 1 for an Automated Timetable Scheduler in Node.js (ES Modules).
+- **`src/models/Subject.js`**:
+  - Properties: `courseId`, `courseName`, `teacherId`, `section`, `hours`, `yearLevel`, `courseType` (`'Compulsory'` or `'Department'`), `isLocked`, `reqDay`, `reqStartTime`, `assignedDay`, `assignedTime`, `isJointSession` (default `false`), `coTeachers` (`string[]`, default `[]`).
+  - Methods: `getAllTeachers()` (deduplicated union of `teacherId` and `coTeachers`), `clone(overrides)` (deep-copies `coTeachers`).
+  - Normalizes `courseId`, `courseName`, and `teacherId` via `.trim()`.
+- **`src/models/LinkedList.js`**:
+  - `Node` and `LinkedList` (`head`, `tail`, `size`) with $O(1)$ `append`, `prepend`, `find`, `toArray`, `clear`, and `[Symbol.iterator]`.
+- **`src/core/csvParser.js`**:
+  - `parseCSVText(csvText)`
+  - `parseSubjectsCSVText(fileContent, { strict })` & `parseSubjectsCSV(filePath)`: clones `Sections > 1` into independent `new Subject(...)` instances (`section: 1..N`), sets `isLocked = lockDay !== -1`, parses `IsJointSession` and semicolon-separated `CoTeachers`, and enforces strict bounds/header validation when `strict: true`.
+  - `parseTeachersCSVText(fileContent, { strict })` & `parseTeachersCSV(filePath)`: parses teacher unavailability rows and validates day (`0..4`) and slot (`0..15`, `start + hours <= 16`) bounds when `strict: true`.
 
-1. Create `src/models/Subject.js`: A class representing a subject with properties: `courseId`, `courseName`, `teacherId`, `section`, `hours`, `yearLevel`, `courseType` ('Compulsory' or 'Department'), `isLocked`, `reqDay`, `reqStartTime`, `reqRoom`, `assignedDay`, `assignedTime`.
-2. Create `src/models/LinkedList.js`: A Singly Linked List class to store `Subject` objects.
-3. Create `src/core/csvParser.js`: 
-   - Implement `parseSubjectsCSV(filePath)` to read `data/Sample_Subjects_Input_Database.csv`. **Crucial Rule:** If `Sections` > 1 (e.g., 2), clone and create separate Subject nodes (`section: 1`, `section: 2`) and append them individually to the LinkedList. If `LockDay !== -1`, set `isLocked = true`.
-   - Implement `parseTeachersCSV(filePath)` to read `data/Sample_Teachers_Input_Database.csv` and return an array of teacher unavailability objects.
-4. Create `tests/models.test.js`: Write Jest unit tests to verify Subject instantiation, LinkedList insertion, section cloning, and parsing teacher unavailabilities."
+---
 
-### 🟦 Phase 2: Bitmask Helper (BigInt) & Pre-Assignment
-**Prompt to AI:**
-"Please implement Phase 2: Bitmasking Logic.
+### 🟦 Phase 2: 2D `BigInt` Bitmasking & Pre-Assignment Validation
+- **`src/core/bitmaskHelper.js`**:
+  - Constants: `SLOTS_PER_DAY = 16` (30-minute slots from `08:00` to `16:00`), `TOTAL_DAYS = 5` (80 weekly bits).
+  - 2D State Trackers (no room bitmasks):
+    - `teacherTimetable`: `{ [teacherId: string]: BigInt }`
+    - `yearTimetable`: `BigInt[5]` (indices `1..4` for year levels `1..4`)
+  - Key Functions:
+    - `normalizeTeacherId(teacherId)` & `findTeacherKey(teacherId)`
+    - `getSubjectTeachers(input)` (returns primary `teacherId` + `coTeachers`)
+    - `createSlotMask(day, startTime, hours = 1, slotsPerDay = SLOTS_PER_DAY)` using strict `BigInt` shifts (`1n << BigInt(bitPos)`) to prevent 32-bit overflow past bit 31.
+    - `preBlockTeacherUnavailability(unavailabilityList)`
+    - `preBlockConstraints(subjectsOrConstraints, maybeTeachersOrSubjects)`: blocks teacher unavailabilities and reserves `isLocked === true` subjects; runs collision checks **before** `assignSlot` and throws `Pre-assignment conflict for <courseId> Sec <section>: Teacher or Year collision` on conflicts, while allowing `isJointSession === true` sections of the same `courseId` to share their exact `(LockDay, LockStartTime)` without throwing.
+    - `checkCollision(teacherIdOrSubject, yearLevelOrSlotMask, slotMask)`
+    - `getCollisionDetails(teacherIdOrSubject, yearLevelOrSlotMask, slotMask)` (`'Teacher Collision'`, `'Year Collision'`, or `null`)
+    - `assignSlot(teacherIdOrSubject, yearLevelOrSlotMask, slotMask)`
+    - `removeSlot(teacherIdOrSubject, yearLevelOrSlotMask, slotMask)`
 
-1. Create `src/core/bitmaskHelper.js`. We will use JavaScript's `BigInt` (e.g., `1n`) to represent a 64-bit timetable (days and time slots).
-2. Create 3 global/module-level Hash Maps (or plain Objects) to track states: `teacherTimetable`, `roomTimetable`, and an array `yearTimetable` (size 5, for years 1-4).
-3. Write a function `preBlockTeacherUnavailability(unavailabilityList)` to convert teacher unavailable days/hours into `BigInt` masks and Bitwise OR (`|`) them into `teacherTimetable`.
-4. Write a function `checkCollision(teacherId, roomId, yearLevel, slotMask)`. It must perform a Bitwise AND (`&`) across all 3 timetables. It returns true if any collision occurs (`result !== 0n`).
-5. Write a function `assignSlot(...)` to Bitwise OR (`|`) the slotMask into the 3 timetables (used for both locked compulsory subjects and auto-scheduling).
-6. Create `tests/bitmask.test.js`: Write Jest tests to verify teacher pre-blocking, collision detection, and slot assignment."
+---
 
-### 🟦 Phase 3: Sort & Prepare (MRV Heuristics & Teacher Filtering)
-**Prompt to AI:**
-"Please implement Phase 3: Sorting, Filtering, and Preparation.
-1. In `src/core/scheduler.js`, write a function `prepareSubjects(linkedList, targetTeacherIds = [])`.
-2. Traverse the Linked List and convert it into a standard JavaScript Array.
-3. Filter out any subjects where `isLocked === true` OR `assignedDay !== -1` (already scheduled in a previous batch).
-4. **Teacher Filter Rule:** If `targetTeacherIds` is provided and non-empty, keep ONLY subjects whose `teacherId` is included in `targetTeacherIds`.
-5. Sort the remaining subjects using the MRV (Minimum Remaining Values) heuristic (e.g., subjects with specific constraints or longer `hours` come first).
-6. Update `tests/scheduler.test.js`: Write Jest tests to verify filtering by specific `teacherIds`, skipping already-assigned subjects, and MRV sorting."
+### 🟦 Phase 3: Sorting, Filtering, and Preparation (MRV Heuristics)
+- **`src/core/scheduler.js`**:
+  - `getRemainingValidSlotsCount(subject, slotsPerDay, totalDays)`: counts collision-free slots across `teacherTimetable` (including `coTeachers`) and `yearTimetable`.
+  - `compareMRV(a, b)` & `quickSort(arr, comparator)`: orders longer `hours` first, then fewest valid remaining slots, then deterministic `courseId`/`section` tie-break.
+  - `prepareSubjects(linkedList, targetTeacherIds = [], comparator = compareMRV)`: reserves `isLocked` subjects, preserves & re-reserves already-assigned subjects from previous batches, filters by `targetTeacherIds` (checking both `teacherId` and `coTeachers`), and sorts remaining subjects by MRV.
 
-### 🟦 Phase 4: Auto-Scheduling (Backtracking)
-**Prompt to AI:**
-"Please implement Phase 4: The Backtracking Algorithm.
+---
 
-1. In `src/core/scheduler.js`, write the main `solveSchedule(subjectsArray)` function using a recursive Backtracking algorithm.
-2. For each subject, iterate through available time slots (convert Day/Time to a `BigInt` mask).
-3. Use the `checkCollision` function from Phase 2.
-4. If no collision, use `assignSlot`, record the `assignedDay` and `assignedTime` in the Subject object, and recursively call `solveSchedule` for the next subject.
-5. If a dead end is reached, backtrack by removing the `BigInt` mask (using Bitwise XOR `^` or AND NOT `& ~`) and try the next slot.
-6. Update `tests/scheduler.test.js`: Mock subjects (including teacher unavailabilities and locked compulsory courses) and verify `solveSchedule` assigns slots without overlapping teachers, rooms, or the same year level."
+### 🟦 Phase 4: Soft-Constraint Scoring & Recursive Backtracking
+- **`src/core/scheduler.js`**:
+  - `scoreCandidateSlot(subject, day, startTime, options)`: scores valid `(day, startTime)` slots using:
+    1. **Lunch Break Protection:** Penalizes slots overlapping `12:00–13:00` (slots `8, 9` in 30-min grid) and `12:30–13:30` (slot `10` / UI slot `4`), falling back to lunch only if no other slots exist.
+    2. **Consecutive Hours Limit:** Uses `getMaxConsecutiveBits` to penalize schedules exceeding 4 consecutive slots without a break for teachers or year levels.
+    3. **Weekly Distribution:** Uses `countSetBits` to penalize already-loaded days, spreading courses evenly across Monday–Friday.
+  - `solveSchedule(subjectsArray, index = 0, options = {})`: invokes `preBlockConstraints` at `index === 0`, gathers collision-free candidates, sorts descending by `scoreCandidateSlot`, assigns via `assignSlot(subject, slotMask)`, recurses, and backtracks via `removeSlot(subject, slotMask)`.
 
-### 🟦 Phase 5: Post-Tuning Validation
-**Prompt to AI:**
-"Please implement Phase 5: Post-Tuning (Manual Drag-and-Drop validation).
+---
 
-1. Add a function `validateMove(subject, newDay, newStartTime, newRoom)` in `src/core/scheduler.js`.
-2. This function simulates a UI drag-and-drop action. It must first remove the subject's current slot from the bitmasks, generate the `newSlotMask`, and run `checkCollision`.
-3. If it collides, revert the bitmasks to the original state and return a detailed error (e.g., 'Teacher Collision', 'Room Collision', or 'Year Collision'). If valid, apply the new mask and return success.
-4. Add tests for this function in `tests/scheduler.test.js`."
+### 🟦 Phase 5: Post-Tuning Validation (Drag-and-Drop & Swap)
+- **`src/core/scheduler.js`**:
+  - `validateMove(subject, newDay, newStartTime, options)`: enforces hard-lock guard (`if (subject.isLocked) return { valid: false, success: false, error: 'Cannot move a locked compulsory subject.' }`), validates bounds, temporarily clears the old slot mask, checks 2D collisions across `teacherId`, `coTeachers`, and `yearLevel` via `getCollisionDetails`, and either commits or reverts.
+  - `swapSubjects(subjectA, subjectB, options)`: atomically swaps two subjects' slots and reverts both if either collides.
 
-### 🟦 Phase 6: Indexing (BST) and Output (By Year & By Teacher)
-**Prompt to AI:**
-"Please implement Phase 6: Indexing and Output.
-1. Create `src/models/BST.js`: A Binary Search Tree class using `courseId` as the insertion key.
-2. Build two Secondary Indexes during insertion:
-   - `scheduleByYear[yearLevel]`: An array storing references to Subject objects for O(1) year-level timetable lookup.
-   - `scheduleByTeacher[teacherId]`: A hash map storing arrays of Subject references for O(1) individual teacher timetable lookup.
-3. Write functions `printTimetableByYear(year)` and `printTimetableByTeacher(teacherId)` to display formatted schedules.
-4. Create `tests/bst.test.js`: Write Jest tests to verify BST search O(log n) and both secondary indexes."
+---
 
-### 🟦 Phase 7: Web Server (Express API) & Frontend UI
-**Prompt to AI:**
-"Please implement Phase 7: Web Server and Interactive Frontend UI.
-1. Create `src/server.js` using Express to serve static files from `public/` and expose REST APIs:
-   - `POST /api/schedule/auto`: Accepts JSON body `{ teacherIds?: string[] }`. Filters subjects by the selected teachers (or schedules all if empty), runs Backtracking while preserving existing bitmasks from previous runs, updates the BST/indexes, and returns the scheduled data.
-   - `GET /api/schedule/year/:year`: Returns the schedule for a specific year level (1-4).
-   - `GET /api/schedule/teacher/:teacherId`: Returns the schedule for a specific teacher.
-   - `POST /api/schedule/move`: Validates and executes manual drag-and-drop moves via `validateMove`.
-2. Create `public/index.html`, `public/style.css`, and `public/app.js`:
-   - Add a Teacher Filter panel (multi-select checkboxes + 'Select All') to choose specific teachers before clicking 'Auto Schedule'.
-   - Render a clean weekly timetable grid (Monday-Friday, time slots) with a toggle to view timetables either by Year Level (1-4) or by Individual Teacher.
-   - Support HTML5 Drag-and-Drop to move subject blocks and display collision alerts if invalid."
+### 🟦 Phase 6: Indexing (`BST`) & Secondary Indexes
+- **`src/models/BST.js`**:
+  - `BST` keyed by `courseId` ($O(\log C)$ `search` / `find`, $O(N)$ `inOrderTraversal`).
+  - Dual $O(1)$ Secondary Indexes updated on `insert(subject)`:
+    - `scheduleByYear[yearLevel]`
+    - `scheduleByTeacher[teacherId]` (indexes both primary `teacherId` and `coTeachers`)
+  - Console formatters: `printTimetableByYear(year)` and `printTimetableByTeacher(teacherId)`.
 
-### 🟦 Phase 8: Export & Persistence (CSV / JSON Save & Load)
+---
 
-**Prompt to AI:**
-"Please implement Phase 8: State Persistence and File Exporting.
+### 🟦 Phase 7–9: Express REST API, Empty-State CSV Upload, Templates, Export & Persistence
+- **`src/server.js`**:
+  - Starts with an **empty state** (does **not** auto-load `data/sample_*.csv` on startup or in `startServer()`).
+  - Resolves `public/` via `fileURLToPath(import.meta.url)` (`app.asar`-safe) and stores optional uploaded/saved files under `getWritableDataDir()` (`process.env.USER_DATA_PATH/data` in Electron).
+  - Exports `startServer(port = 0)` returning `Promise<{ server, port }>` for dynamic OS port binding.
+  - REST Endpoints:
+    - `GET /api/templates/:type` (`teachers` | `subjects`) — downloadable CSV starter templates.
+    - `POST /api/upload` — unified multipart/JSON/CSV upload (`teachers.csv` and/or `subjects.csv` together or sequentially), strict `csvParser` + `preBlockConstraints` validation, rollback on `400` error, and immediate schedule/BST reload.
+    - `POST /api/upload/subjects`, `POST /api/upload/teachers`, `GET /api/upload/status`
+    - `POST /api/schedule/auto` (returns `400` if no dataset is loaded)
+    - `GET /api/schedule/year/:year`, `GET /api/schedule/teacher/:teacherId`, `GET /api/teachers` (cleanly return `[]` when empty)
+    - `POST /api/schedule/move`, `GET /api/search/:courseId`
+    - `POST /api/preassign/lock`, `GET /api/preassign/locks`, `POST /api/preassign/clear`
+    - `GET /api/export/csv/:year`, `GET /api/export/csv/teacher/:teacherId`
+    - `GET /api/workspace/export`, `POST /api/workspace/load`, `POST /api/schedule/save`, `POST /api/schedule/load`
+- **`public/` (`index.html`, `style.css`, `app.js`)**:
+  - Prominent **CSV Dataset Import & Templates** bar + Empty State banner with template links and `Teachers: Loaded (N)` / `Subjects: Loaded (M)` status badges.
+  - Teacher Filter Panel, Year/Teacher View Mode toggle, HTML5 Drag-and-Drop (locked cards `draggable="false"` with 🔒), Landscape A4 `@media print` PDF support, CSV Export (Year or Teacher), and `workspace.json` + `localStorage` Save/Load.
 
-1. Create `src/core/exportHelper.js`:
-   * Write `exportScheduleToCSV(yearLevel)`: Formats the scheduled subjects for a given year (or all years) from `scheduleByYear` into a downloadable CSV string.
-   * Write `saveScheduleState(filePath, subjectsList, bitmaskStates)`: Serializes the current scheduled subjects and converts `BigInt` bitmasks to strings (`.toString()`) so they can be safely saved into `data/saved_schedule.json`.
-   * Write `loadScheduleState(filePath)`: Reads `data/saved_schedule.json`, parses the bitmask strings back into `BigInt`, and rebuilds the in-memory BST and `scheduleByYear` index.
-2. Update `src/server.js` to add endpoints:
-   * `GET /api/export/csv/:year`: Triggers a CSV file download of the timetable.
-   * `POST /api/schedule/save` and `POST /api/schedule/load`: Saves/restores the current session state.
-3. Update `public/index.html` and `public/app.js` to add 'Export CSV', 'Save State', and 'Load State' buttons on the toolbar.
-4. Create `tests/export.test.js`: Write Jest tests to verify `BigInt` serialization/deserialization and CSV export formatting."
+---
 
-### 🟦 Phase 9: Advanced UI Controls (CSV Uploader & Pre-Assignment Form)
-
-**Prompt to AI:**
-"Please implement Phase 9: Advanced UI Controls for Input & Pre-Assignment.
-
-1. Update `src/server.js` (using `multer` or raw body parsing) to add:
-   * `POST /api/upload/subjects` and `POST /api/upload/teachers`: Allows uploading new `.csv` files directly from the browser to overwrite `data/subjects.csv` and `data/teachers.csv`.
-   * `POST /api/preassign/lock`: Allows locking a compulsory subject to a specific day/time/room or adding a teacher unavailability block directly via API before running auto-schedule.
-2. Update `public/index.html`, `public/style.css`, and `public/app.js`:
-   * Add a 'Data & Constraints' modal/panel on the UI with file upload inputs for `subjects.csv` and `teachers.csv`.
-   * Add an interactive 'Pre-Assign / Block Time' form where admins can select a course or teacher, pick a day/time, and lock it into the bitmask prior to clicking 'Auto-Schedule'."
-
-### 🟦 Phase 10: Dockerization & Deployment
-
-**Prompt to AI:**
-"Please implement Phase 10: Dockerization for Production Deployment.
-
-1. Create `Dockerfile`: Use an official lightweight Node.js LTS image (e.g., `node:20-alpine`), set the working directory, copy `package*.json`, install production dependencies (`npm ci --only=production`), copy `src/`, `public/`, and `data/`, expose port `3000`, and define `CMD ["node", "src/server.js"]`.
-2. Create `docker-compose.yml`: Configure the `smartschedule` service mapping port `3000:3000` and mounting `./data:/app/data` as a persistent volume so uploaded CSVs and saved JSON schedules persist across container restarts.
-3. Create `.dockerignore` to exclude `node_modules`, `tests`, and `.git` from the Docker build context."
+### 🟦 Phase 10: Electron Desktop App & Windows Installer Packaging
+- **`electron-main.js`**:
+  - ES Module Electron entry (`import { app, BrowserWindow } from 'electron'`).
+  - Sets `process.env.USER_DATA_PATH = app.getPath('userData')`, calls `await startServer(0)`, opens a `1280x800` `BrowserWindow` (`autoHideMenuBar: true`) at `http://127.0.0.1:${port}`, and gracefully closes Express on `window-all-closed` / `before-quit`.
+- **`package.json`**:
+  - `"main": "electron-main.js"`
+  - Scripts: `"electron:dev": "electron ."`, `"build:exe": "electron-builder --win nsis"`
+  - `"build"` block with `appId: "com.smartschedule.app"`, `productName: "SmartSchedule"`, `files: ["src/**/*", "public/**/*", "electron-main.js", "package.json"]`, `win: { target: "nsis" }`, `nsis: { oneClick: false, allowToChangeInstallationDirectory: true }`, and **no** `extraResources` sample database bundling.

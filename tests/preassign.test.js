@@ -70,7 +70,7 @@ describe('Phase 9: Advanced UI Controls - File Upload & Pre-Assignment Endpoints
       try { fs.unlinkSync(customTeachersPath); } catch {}
     }
     await request('POST', '/api/preassign/clear');
-    executeAutoSchedule();
+    executeAutoSchedule('data/sample_subjects_input_database.csv', 'data/sample_teachers_input_database.csv');
   });
 
   afterEach(() => {
@@ -123,7 +123,7 @@ T_Chao,Dr. Chao,0,0,4`;
 
   test('POST /api/preassign/lock pre-assigns a compulsory subject and detects conflict', async () => {
     // Clear and schedule first
-    executeAutoSchedule();
+    executeAutoSchedule('data/sample_subjects_input_database.csv', 'data/sample_teachers_input_database.csv');
 
     // Pre-assign ENE230 Section 1 to Day 0 (Monday) at Slot 0
     const lockRes = await request('POST', '/api/preassign/lock', {

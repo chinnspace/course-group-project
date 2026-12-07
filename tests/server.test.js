@@ -1,5 +1,18 @@
-import { app, executeAutoSchedule } from '../src/server.js';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import {
+  app,
+  executeAutoSchedule,
+  resetServerState,
+  startServer,
+  getDefaultDataDir,
+  getWritableDataDir
+} from '../src/server.js';
 import http from 'http';
+
+const SAMPLE_SUBJECTS_CSV = 'data/sample_subjects_input_database.csv';
+const SAMPLE_TEACHERS_CSV = 'data/sample_teachers_input_database.csv';
 
 /**
  * Dispatches an in-memory HTTP request directly into the Express app.
@@ -52,9 +65,133 @@ function request(method, url, body = null) {
   });
 }
 
-describe('Phase 7: Web Server and REST API Endpoints', () => {
+describe('Empty Startup State, CSV Templates & Validation', () => {
+  let tmpDir;
+  let prevUserDataPath;
+
+  beforeAll(() => {
+    prevUserDataPath = process.env.USER_DATA_PATH;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smartschedule-empty-startup-'));
+    process.env.USER_DATA_PATH = tmpDir;
+  });
+
+  afterAll(() => {
+    if (prevUserDataPath === undefined) {
+      delete process.env.USER_DATA_PATH;
+    } else {
+      process.env.USER_DATA_PATH = prevUserDataPath;
+    }
+    if (tmpDir) {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   beforeEach(() => {
-    executeAutoSchedule();
+    resetServerState();
+  });
+
+  test('starts with empty state: GET year/teacher return [] and POST /api/schedule/auto returns 400', async () => {
+    const { server, port } = await startServer(0);
+    expect(port).toBeGreaterThan(0);
+    await new Promise((resolve) => server.close(resolve));
+
+    const yearRes = await request('GET', '/api/schedule/year/1');
+    expect(yearRes.status).toBe(200);
+    expect(yearRes.body.success).toBe(true);
+    expect(yearRes.body.subjects).toEqual([]);
+    expect(yearRes.body.count).toBe(0);
+
+    const teacherRes = await request('GET', '/api/schedule/teacher/T_Wichai');
+    expect(teacherRes.status).toBe(200);
+    expect(teacherRes.body.success).toBe(true);
+    expect(teacherRes.body.subjects).toEqual([]);
+    expect(teacherRes.body.count).toBe(0);
+
+    const teachersListRes = await request('GET', '/api/teachers');
+    expect(teachersListRes.status).toBe(200);
+    expect(teachersListRes.body.teachers).toEqual([]);
+
+    const autoRes = await request('POST', '/api/schedule/auto');
+    expect(autoRes.status).toBe(400);
+    expect(autoRes.body.error).toBe('Please upload teachers and subjects CSV files first.');
+  });
+
+  test('GET /api/templates/:type serves valid downloadable CSV templates that upload and solve cleanly', async () => {
+    const teachersTpl = await request('GET', '/api/templates/teachers');
+    expect(teachersTpl.status).toBe(200);
+    expect(teachersTpl.text).toContain('TeacherID,TeacherName,UnavailableDay,UnavailableStartTime,UnavailableHours');
+
+    const subjectsTpl = await request('GET', '/api/templates/subjects');
+    expect(subjectsTpl.status).toBe(200);
+    expect(subjectsTpl.text).toContain('CourseID,CourseName,TeacherID,Hours,Sections,YearLevel');
+
+    const invalidTpl = await request('GET', '/api/templates/unknown');
+    expect(invalidTpl.status).toBe(400);
+
+    // Sequential upload: teachers first, then subjects
+    const upTeachers = await request('POST', '/api/upload', { teachersCsv: teachersTpl.text });
+    expect(upTeachers.status).toBe(200);
+    expect(upTeachers.body.hasTeachersLoaded).toBe(true);
+    expect(upTeachers.body.hasSubjectsLoaded).toBe(false);
+
+    // Before subjects are uploaded, auto-schedule still returns 400
+    const autoBeforeSubjects = await request('POST', '/api/schedule/auto');
+    expect(autoBeforeSubjects.status).toBe(400);
+    expect(autoBeforeSubjects.body.error).toBe('Please upload teachers and subjects CSV files first.');
+
+    const upSubjects = await request('POST', '/api/upload', { subjectsCsv: subjectsTpl.text });
+    expect(upSubjects.status).toBe(200);
+    expect(upSubjects.body.hasSubjectsLoaded).toBe(true);
+    expect(upSubjects.body.totalSubjects).toBe(3); // MTH101 (1) + CS201 (2 sections)
+  });
+
+  test('POST /api/upload returns 400 JSON error on Pre-assignment conflict or malformed CSV without crashing', async () => {
+    const conflictingSubjectsCsv = [
+      'CourseID,CourseName,TeacherID,Hours,Sections,YearLevel,CourseType,LockDay,LockStartTime,IsJointSession,CoTeachers',
+      'BAD101,Conflicting Course,T_Clash,2,2,1,Compulsory,1,4,false,'
+    ].join('\n');
+
+    const conflictRes = await request('POST', '/api/upload', { subjectsCsv: conflictingSubjectsCsv });
+    expect(conflictRes.status).toBe(400);
+    expect(conflictRes.body.success).toBe(false);
+    expect(conflictRes.body.error).toContain('Pre-assignment conflict for BAD101 Sec 2');
+
+    const malformedSubjectsCsv = [
+      'CourseID,CourseName,TeacherID,Hours,Sections,YearLevel,CourseType,LockDay,LockStartTime',
+      'BAD202,Bad Hours,T_Clash,0,1,1,Department,-1,-1'
+    ].join('\n');
+
+    const malformedRes = await request('POST', '/api/upload', { subjectsCsv: malformedSubjectsCsv });
+    expect(malformedRes.status).toBe(400);
+    expect(malformedRes.body.success).toBe(false);
+    expect(malformedRes.body.error).toContain('Hours must be an integer between 1 and 16');
+  });
+});
+
+describe('Phase 7: Web Server and REST API Endpoints', () => {
+  let suiteTmpDir;
+  let originalUserDataPath;
+
+  beforeAll(() => {
+    originalUserDataPath = process.env.USER_DATA_PATH;
+    suiteTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smartschedule-server-suite-'));
+    process.env.USER_DATA_PATH = suiteTmpDir;
+  });
+
+  afterAll(() => {
+    if (originalUserDataPath === undefined) {
+      delete process.env.USER_DATA_PATH;
+    } else {
+      process.env.USER_DATA_PATH = originalUserDataPath;
+    }
+    if (suiteTmpDir) {
+      fs.rmSync(suiteTmpDir, { recursive: true, force: true });
+    }
+  });
+
+  beforeEach(() => {
+    resetServerState();
+    executeAutoSchedule(SAMPLE_SUBJECTS_CSV, SAMPLE_TEACHERS_CSV);
   });
 
   test('POST /api/schedule/auto executes scheduling pipeline and returns success', async () => {
@@ -259,5 +396,37 @@ describe('Phase 7: Web Server and REST API Endpoints', () => {
 
     expect(res.status).toBe(404);
     expect(res.body.success).toBe(false);
+  });
+
+  test('Electron integration: startServer(0) assigns dynamic port and USER_DATA_PATH directs writable files safely', async () => {
+    const tmpUserDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smartschedule-userdata-'));
+    const prevUserDataPath = process.env.USER_DATA_PATH;
+
+    try {
+      process.env.USER_DATA_PATH = tmpUserDir;
+      expect(getWritableDataDir()).toBe(path.join(tmpUserDir, 'data'));
+      expect(fs.existsSync(path.join(getDefaultDataDir(), 'sample_subjects_input_database.csv'))).toBe(true);
+
+      // Saving schedule writes into USER_DATA_PATH/data/saved_schedule.json without touching project data/
+      const saveRes = await request('POST', '/api/schedule/save');
+      expect(saveRes.status).toBe(200);
+      expect(saveRes.body.filePath).toBe(path.join(tmpUserDir, 'data', 'saved_schedule.json'));
+      expect(fs.existsSync(saveRes.body.filePath)).toBe(true);
+
+      // startServer(0) binds an available dynamic port and closes cleanly
+      const { server, port } = await startServer(0);
+      expect(typeof port).toBe('number');
+      expect(port).toBeGreaterThan(0);
+
+      await new Promise((resolve) => server.close(resolve));
+    } finally {
+      if (prevUserDataPath === undefined) {
+        delete process.env.USER_DATA_PATH;
+      } else {
+        process.env.USER_DATA_PATH = prevUserDataPath;
+      }
+      fs.rmSync(tmpUserDir, { recursive: true, force: true });
+      executeAutoSchedule(SAMPLE_SUBJECTS_CSV, SAMPLE_TEACHERS_CSV);
+    }
   });
 });

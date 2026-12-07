@@ -1,4 +1,5 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { Subject } from '../src/models/Subject.js';
 import { BST } from '../src/models/BST.js';
@@ -69,12 +70,28 @@ function request(method, url, body = null, headers = {}) {
 
 describe('Phase 8: State Persistence and File Exporting', () => {
   const testJsonPath = 'data/test_schedule_persistence.json';
+  let suiteTmpDir;
+  let originalUserDataPath;
+
+  beforeAll(() => {
+    originalUserDataPath = process.env.USER_DATA_PATH;
+    suiteTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smartschedule-export-suite-'));
+    process.env.USER_DATA_PATH = suiteTmpDir;
+  });
 
   beforeEach(() => {
     resetTimetables();
   });
 
   afterAll(() => {
+    if (originalUserDataPath === undefined) {
+      delete process.env.USER_DATA_PATH;
+    } else {
+      process.env.USER_DATA_PATH = originalUserDataPath;
+    }
+    if (suiteTmpDir) {
+      fs.rmSync(suiteTmpDir, { recursive: true, force: true });
+    }
     if (fs.existsSync(testJsonPath)) {
       fs.unlinkSync(testJsonPath);
     }
@@ -224,7 +241,7 @@ describe('Phase 8: State Persistence and File Exporting', () => {
   });
 
   test('GET /api/export/csv/:year triggers downloadable CSV response with attachment header', async () => {
-    executeAutoSchedule();
+    executeAutoSchedule('data/sample_subjects_input_database.csv', 'data/sample_teachers_input_database.csv');
 
     const res = await request('GET', '/api/export/csv/2');
     expect(res.status).toBe(200);
@@ -236,7 +253,7 @@ describe('Phase 8: State Persistence and File Exporting', () => {
   });
 
   test('GET /api/export/csv/all exports all years combined', async () => {
-    executeAutoSchedule();
+    executeAutoSchedule('data/sample_subjects_input_database.csv', 'data/sample_teachers_input_database.csv');
 
     const res = await request('GET', '/api/export/csv/all');
     expect(res.status).toBe(200);
@@ -248,7 +265,7 @@ describe('Phase 8: State Persistence and File Exporting', () => {
   });
 
   test('POST /api/schedule/save and POST /api/schedule/load REST endpoints work seamlessly', async () => {
-    executeAutoSchedule();
+    executeAutoSchedule('data/sample_subjects_input_database.csv', 'data/sample_teachers_input_database.csv');
 
     const saveRes = await request('POST', '/api/schedule/save', { filePath: testJsonPath });
     expect(saveRes.status).toBe(200);
@@ -270,7 +287,7 @@ describe('Phase 8: State Persistence and File Exporting', () => {
   });
 
   test('GET /api/export/csv/teacher/:teacherId downloads CSV filtered by specific teacher', async () => {
-    executeAutoSchedule();
+    executeAutoSchedule('data/sample_subjects_input_database.csv', 'data/sample_teachers_input_database.csv');
 
     const res = await request('GET', '/api/export/csv/teacher/T_Wichai');
     expect(res.status).toBe(200);
@@ -282,7 +299,7 @@ describe('Phase 8: State Persistence and File Exporting', () => {
   });
 
   test('GET /api/workspace/export and POST /api/workspace/load restore subjects, locks, BigInt bitmasks, and BST indexes', async () => {
-    executeAutoSchedule();
+    executeAutoSchedule('data/sample_subjects_input_database.csv', 'data/sample_teachers_input_database.csv');
 
     const exportRes = await request('GET', '/api/workspace/export?download=1');
     expect(exportRes.status).toBe(200);
@@ -364,8 +381,9 @@ describe('Phase 8: State Persistence and File Exporting', () => {
   });
 
   test('POST /api/upload accepts CSVs (multipart & JSON) and dynamically reloads scheduler state without server restart', async () => {
-    const customSubjectsPath = path.resolve(process.cwd(), 'data/subjects.csv');
-    const customTeachersPath = path.resolve(process.cwd(), 'data/teachers.csv');
+    const tmpUploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smartschedule-upload-test-'));
+    const prevUserDataPath = process.env.USER_DATA_PATH;
+    process.env.USER_DATA_PATH = tmpUploadDir;
 
     try {
       // 1. Reject invalid upload
@@ -415,10 +433,14 @@ describe('Phase 8: State Persistence and File Exporting', () => {
       expect(year1Res.body.subjects[0].courseId).toBe('DYN101');
       expect(year1Res.body.subjects[0].assignedDay).not.toBe(0);
     } finally {
-      if (fs.existsSync(customSubjectsPath)) fs.unlinkSync(customSubjectsPath);
-      if (fs.existsSync(customTeachersPath)) fs.unlinkSync(customTeachersPath);
+      if (prevUserDataPath === undefined) {
+        delete process.env.USER_DATA_PATH;
+      } else {
+        process.env.USER_DATA_PATH = prevUserDataPath;
+      }
+      fs.rmSync(tmpUploadDir, { recursive: true, force: true });
       await request('POST', '/api/preassign/clear');
-      executeAutoSchedule({ reset: true });
+      executeAutoSchedule('data/sample_subjects_input_database.csv', 'data/sample_teachers_input_database.csv');
     }
   });
 });

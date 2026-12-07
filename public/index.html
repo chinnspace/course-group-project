@@ -70,6 +70,49 @@
 
   <!-- Main Container -->
   <main class="main-container">
+    <!-- Prominent Data Import / Upload Bar -->
+    <section id="dataImportBar" class="data-import-bar">
+      <div class="data-import-top">
+        <div class="data-import-title-group">
+          <span class="filter-icon">📂</span>
+          <div>
+            <h3 class="filter-title">CSV Dataset Import &amp; Templates</h3>
+            <p class="filter-subtitle">Upload your own <code>teachers.csv</code> and <code>subjects.csv</code> files (together or sequentially) to generate a collision-free timetable</p>
+          </div>
+        </div>
+
+        <div class="data-import-meta">
+          <div class="dataset-status-group">
+            <span id="teachersLoadedBadge" class="dataset-status-badge is-empty">Teachers: Not Loaded</span>
+            <span id="subjectsLoadedBadge" class="dataset-status-badge is-empty">Subjects: Not Loaded</span>
+          </div>
+          <div class="template-links-group">
+            <span class="template-links-label">Sample CSV Templates:</span>
+            <a href="/api/templates/teachers" download="teachers_template.csv" class="template-download-link" id="downloadTeachersTemplateLink">⬇ teachers.csv</a>
+            <a href="/api/templates/subjects" download="subjects_template.csv" class="template-download-link" id="downloadSubjectsTemplateLink">⬇ subjects.csv</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="data-import-controls">
+        <div class="import-file-field">
+          <label for="barTeachersCsvInput">👨‍🏫 Teachers CSV (<code>teachers.csv</code>)</label>
+          <input type="file" id="barTeachersCsvInput" accept=".csv" class="file-input" />
+        </div>
+        <div class="import-file-field">
+          <label for="barSubjectsCsvInput">📚 Subjects CSV (<code>subjects.csv</code>)</label>
+          <input type="file" id="barSubjectsCsvInput" accept=".csv" class="file-input" />
+        </div>
+        <div class="import-action-field">
+          <button id="barUploadLoadBtn" class="btn btn-primary" type="button">
+            <span class="btn-icon">📤</span> Upload &amp; Load Data
+          </button>
+        </div>
+      </div>
+
+      <div id="csvValidationErrorBox" class="csv-validation-alert hidden" role="alert"></div>
+    </section>
+
     <!-- Teacher Scheduling Filter Panel -->
     <section class="teacher-filter-card">
       <div class="teacher-filter-header">

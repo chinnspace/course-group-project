@@ -14,9 +14,22 @@ let allTeachers = [];
 let selectedTeacherIds = new Set();
 let currentSchedule = [];
 let draggedCourseData = null;
+let datasetState = {
+  hasTeachersLoaded: false,
+  hasSubjectsLoaded: false,
+  teachersRecordsCount: 0,
+  uniqueTeachersCount: 0,
+  totalSubjects: 0
+};
 
 // DOM Elements
 const timetableGrid = document.getElementById('timetableGrid');
+const teachersLoadedBadge = document.getElementById('teachersLoadedBadge');
+const subjectsLoadedBadge = document.getElementById('subjectsLoadedBadge');
+const barTeachersCsvInput = document.getElementById('barTeachersCsvInput');
+const barSubjectsCsvInput = document.getElementById('barSubjectsCsvInput');
+const barUploadLoadBtn = document.getElementById('barUploadLoadBtn');
+const csvValidationErrorBox = document.getElementById('csvValidationErrorBox');
 const currentYearTitle = document.getElementById('currentYearTitle');
 const courseCountBadge = document.getElementById('courseCountBadge');
 const autoScheduleBtn = document.getElementById('autoScheduleBtn');
@@ -77,6 +90,7 @@ const tabButtons = document.querySelectorAll('.tab-btn');
 document.addEventListener('DOMContentLoaded', async () => {
   setupEventListeners();
   updateRestoreLocalButtonVisibility();
+  await fetchDatasetStatus();
   await fetchTeachers();
   loadYearSchedule(currentYear);
 });
@@ -133,6 +147,7 @@ function setupEventListeners() {
   }
 
   // Upload buttons (via POST /api/upload with dynamic scheduler reload)
+  if (barUploadLoadBtn) barUploadLoadBtn.addEventListener('click', handleBarUploadAndLoad);
   if (uploadSubjectsBtn) uploadSubjectsBtn.addEventListener('click', () => handleUploadViaApi('subjects'));
   if (uploadTeachersBtn) uploadTeachersBtn.addEventListener('click', () => handleUploadViaApi('teachers'));
   if (uploadReloadAllBtn) uploadReloadAllBtn.addEventListener('click', () => handleUploadViaApi('both'));
@@ -207,6 +222,70 @@ function setupEventListeners() {
 }
 
 /**
+ * Fetches dataset load status from GET /api/upload/status and updates status badges.
+ */
+async function fetchDatasetStatus() {
+  try {
+    const res = await fetch('/api/upload/status');
+    const data = await res.json();
+    if (data.success) {
+      datasetState = {
+        hasTeachersLoaded: Boolean(data.hasTeachersLoaded),
+        hasSubjectsLoaded: Boolean(data.hasSubjectsLoaded),
+        teachersRecordsCount: Number(data.teachersRecordsCount || 0),
+        uniqueTeachersCount: Number(data.uniqueTeachersCount || 0),
+        totalSubjects: Number(data.totalSubjects || 0)
+      };
+      renderDatasetStatusBadges();
+    }
+  } catch (err) {
+    console.error('Failed to fetch upload status:', err);
+  }
+}
+
+/**
+ * Updates the UI status indicators (e.g., Teachers: Loaded (10) / Subjects: Loaded (25)).
+ */
+function renderDatasetStatusBadges() {
+  if (teachersLoadedBadge) {
+    if (datasetState.hasTeachersLoaded) {
+      const count = datasetState.teachersRecordsCount || datasetState.uniqueTeachersCount;
+      teachersLoadedBadge.textContent = `Teachers: Loaded (${count})`;
+      teachersLoadedBadge.className = 'dataset-status-badge is-loaded';
+    } else {
+      teachersLoadedBadge.textContent = 'Teachers: Not Loaded';
+      teachersLoadedBadge.className = 'dataset-status-badge is-empty';
+    }
+  }
+
+  if (subjectsLoadedBadge) {
+    if (datasetState.hasSubjectsLoaded || datasetState.totalSubjects > 0) {
+      subjectsLoadedBadge.textContent = `Subjects: Loaded (${datasetState.totalSubjects})`;
+      subjectsLoadedBadge.className = 'dataset-status-badge is-loaded';
+    } else {
+      subjectsLoadedBadge.textContent = 'Subjects: Not Loaded';
+      subjectsLoadedBadge.className = 'dataset-status-badge is-empty';
+    }
+  }
+}
+
+/**
+ * Displays or clears inline CSV validation error alerts in the Data Import bar.
+ *
+ * @param {string|null} message
+ */
+function setCsvValidationError(message) {
+  if (!csvValidationErrorBox) return;
+  if (message) {
+    csvValidationErrorBox.textContent = `⚠️ CSV Validation Error: ${message}`;
+    csvValidationErrorBox.classList.remove('hidden');
+  } else {
+    csvValidationErrorBox.textContent = '';
+    csvValidationErrorBox.classList.add('hidden');
+  }
+}
+
+/**
  * Fetches available teachers from GET /api/teachers and initializes filters.
  */
 async function fetchTeachers() {
@@ -220,6 +299,8 @@ async function fetchTeachers() {
       populateTeacherDropdown();
       if (!currentTeacherId && allTeachers.length > 0) {
         currentTeacherId = allTeachers[0].id;
+      } else if (allTeachers.length === 0) {
+        currentTeacherId = '';
       }
     }
   } catch (err) {
@@ -233,6 +314,16 @@ async function fetchTeachers() {
 function renderTeacherFilter() {
   if (!teacherCheckboxesContainer) return;
   teacherCheckboxesContainer.innerHTML = '';
+
+  if (allTeachers.length === 0) {
+    const emptyHint = document.createElement('span');
+    emptyHint.className = 'text-muted';
+    emptyHint.style.fontSize = '0.82rem';
+    emptyHint.textContent = 'No teachers loaded yet. Upload teachers.csv and subjects.csv above to populate teacher filters.';
+    teacherCheckboxesContainer.appendChild(emptyHint);
+    updateSelectedTeachersBadge();
+    return;
+  }
 
   allTeachers.forEach((teacher) => {
     const label = document.createElement('label');
@@ -465,6 +556,26 @@ async function loadYearSchedule(year) {
  */
 function renderTimetableGrid(subjects) {
   timetableGrid.innerHTML = '';
+
+  // Display Empty State banner when no dataset has been uploaded yet
+  if (!datasetState.hasSubjectsLoaded && datasetState.totalSubjects === 0 && (!subjects || subjects.length === 0)) {
+    const emptyBanner = document.createElement('div');
+    emptyBanner.className = 'empty-state-banner';
+    emptyBanner.innerHTML = `
+      <div class="empty-state-icon">📭</div>
+      <h3 class="empty-state-title">No Timetable Dataset Loaded Yet</h3>
+      <p class="empty-state-desc">
+        Start by uploading your <strong>teachers.csv</strong> and <strong>subjects.csv</strong> files in the Data Import panel above,
+        or download the sample CSV templates below to see the expected format.
+      </p>
+      <div class="empty-state-actions">
+        <a href="/api/templates/teachers" download="teachers_template.csv" class="template-download-link">⬇ Download Teachers CSV Template</a>
+        <a href="/api/templates/subjects" download="subjects_template.csv" class="template-download-link">⬇ Download Subjects CSV Template</a>
+      </div>
+    `;
+    timetableGrid.appendChild(emptyBanner);
+    return;
+  }
 
   const table = document.createElement('table');
   table.className = 'timetable-table';
@@ -982,6 +1093,7 @@ async function restoreWorkspacePayload(workspaceObj, sourceLabel = 'workspace.js
     updateRestoreLocalButtonVisibility();
   } catch {}
 
+  await fetchDatasetStatus();
   await fetchTeachers();
   await fetchConstraints();
 
@@ -1046,7 +1158,70 @@ async function handleRestoreLocalWorkspace() {
 }
 
 /**
- * Uploads selected subjects.csv and/or teachers.csv via POST /api/upload,
+ * Handles the top Data Import Bar "Upload & Load Data" button via POST /api/upload.
+ */
+async function handleBarUploadAndLoad() {
+  setCsvValidationError(null);
+
+  const hasTeachers =
+    barTeachersCsvInput && barTeachersCsvInput.files && barTeachersCsvInput.files.length > 0;
+  const hasSubjects =
+    barSubjectsCsvInput && barSubjectsCsvInput.files && barSubjectsCsvInput.files.length > 0;
+
+  if (!hasTeachers && !hasSubjects) {
+    const msg = 'Please choose a teachers.csv and/or subjects.csv file before clicking Upload & Load Data.';
+    setCsvValidationError(msg);
+    showNotification('danger', msg);
+    return;
+  }
+
+  const originalHtml = barUploadLoadBtn.innerHTML;
+  barUploadLoadBtn.disabled = true;
+  barUploadLoadBtn.innerHTML = '<span class="btn-icon">⏳</span> Uploading & Validating...';
+
+  try {
+    const formData = new FormData();
+    if (hasTeachers) {
+      formData.append('teachers', barTeachersCsvInput.files[0]);
+    }
+    if (hasSubjects) {
+      formData.append('subjects', barSubjectsCsvInput.files[0]);
+    }
+
+    const res = await fetch('/api/upload', {
+      method: 'POST',
+      body: formData
+    });
+    const data = await res.json();
+
+    if (!res.ok || !data.success) {
+      const errMsg = data.error || 'CSV validation failed.';
+      setCsvValidationError(errMsg);
+      showNotification('danger', `Upload rejected: ${errMsg}`);
+      return;
+    }
+
+    setCsvValidationError(null);
+    await fetchDatasetStatus();
+    await fetchTeachers();
+    refreshCurrentView();
+    autoSaveWorkspaceToLocalStorage();
+
+    showNotification(
+      'success',
+      `Loaded dataset successfully (Teachers: ${datasetState.teachersRecordsCount || datasetState.uniqueTeachersCount}, Subjects: ${datasetState.totalSubjects})!`
+    );
+  } catch (err) {
+    setCsvValidationError(err.message);
+    showNotification('danger', `Network error during upload: ${err.message}`);
+  } finally {
+    barUploadLoadBtn.disabled = false;
+    barUploadLoadBtn.innerHTML = originalHtml;
+  }
+}
+
+/**
+ * Uploads selected subjects.csv and/or teachers.csv from the modal via POST /api/upload,
  * dynamically reloading the scheduler state, teachers filter, and timetable view without restarting.
  *
  * @param {'subjects'|'teachers'|'both'} mode
@@ -1110,12 +1285,15 @@ async function handleUploadViaApi(mode = 'both') {
         teachersUploadStatus.textContent = `✓ Reloaded (${data.teachersRecordsCount} teacher blocks).`;
       }
 
+      setCsvValidationError(null);
+      await fetchDatasetStatus();
       await fetchTeachers();
       refreshCurrentView();
       autoSaveWorkspaceToLocalStorage();
       showNotification('success', 'CSV dataset uploaded and scheduler state reloaded dynamically!');
     } else {
       const msg = data.error || 'Upload failed.';
+      setCsvValidationError(msg);
       if (hasSubjects) {
         subjectsUploadStatus.className = 'upload-status-text error';
         subjectsUploadStatus.textContent = `Upload error: ${msg}`;
